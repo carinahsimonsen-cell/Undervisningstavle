@@ -257,8 +257,8 @@ body.viewing #boardView.ut-agenda-dense .agenda .item.current .title{font-size:c
 .ut-year-modal.ut-year-calendar-active #yearSummary{font-size:12px;margin:2px 0 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
 .ut-year-modal.ut-year-calendar-active>.mactions{flex:none;margin-top:7px}
 .ut-year-modal.ut-year-calendar-active>.mactions .btn{min-height:30px;font-size:13px}
-.ut-year-calendar-content{flex:1 1 auto;max-height:none!important;min-height:0;display:block!important;overflow-x:auto!important;overflow-y:hidden!important}
-.ut-year-calendar-grid{display:grid;grid-template-columns:repeat(var(--ut-year-month-count,6),minmax(0,1fr));gap:5px;padding:0;height:100%;min-height:0;min-width:850px}
+.ut-year-calendar-content{flex:1 1 auto;max-height:none!important;min-height:0;display:block!important;overflow:auto!important}
+.ut-year-calendar-grid{display:grid;grid-template-columns:repeat(var(--ut-year-month-count,6),minmax(0,1fr));gap:5px;padding:0;height:100%;min-height:880px;min-width:980px}
 .ut-year-month{min-width:0;height:100%;display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:7px;overflow:hidden}
 .ut-year-month-name{font-size:15px;line-height:1.1;font-weight:800;margin:0;padding:7px 5px;text-align:center;text-transform:capitalize;background:#f1f5f1;border-bottom:1px solid var(--line);flex:none}
 .ut-year-month-days{position:relative;display:grid;grid-template-rows:repeat(31,minmax(0,1fr));flex:1 1 auto;min-height:0;--ut-year-day-label-width:50px}
@@ -273,7 +273,13 @@ body.viewing #boardView.ut-agenda-dense .agenda .item.current .title{font-size:c
 .ut-year-course-bar{position:absolute;z-index:2;display:flex;align-items:flex-start;box-sizing:border-box;min-width:0;padding:3px 3px;border:1px solid;border-radius:3px;font-size:clamp(9px,.75vw,12px);line-height:1.12;font-weight:800;text-align:left;white-space:normal;overflow:hidden;overflow-wrap:anywhere;cursor:pointer;box-shadow:0 1px 2px #0001}
 .ut-year-course-bar.ut-year-begin{border-top-width:3px;border-top-left-radius:7px;border-top-right-radius:7px}
 .ut-year-course-bar.ut-year-finish{border-bottom-width:3px;border-bottom-left-radius:7px;border-bottom-right-radius:7px}
-.ut-year-course-bar.ut-year-single-date{border-radius:4px;white-space:nowrap;text-overflow:ellipsis;display:block;padding:1px 3px;line-height:1;box-shadow:0 1px 2px #0002}
+.ut-year-course-bar.ut-year-single-date,.ut-year-course-bar.ut-year-short{border-radius:4px;border-width:1px;display:flex;align-items:center;padding:0 3px;line-height:1.04;font-size:11px;box-shadow:0 1px 2px #0002}
+.ut-year-course-label{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;min-width:0}
+.ut-year-course-bar:not(.ut-year-short) .ut-year-course-label{display:block;overflow:visible}
+.ut-year-label-popup{position:fixed;z-index:10000;max-width:min(360px,calc(100vw - 20px));padding:8px 11px;background:#233a33;color:white;border-radius:7px;box-shadow:0 3px 12px #0003;font-size:13px;font-weight:650;line-height:1.3;pointer-events:none;overflow-wrap:anywhere}
+.ut-year-topic-mode{margin-left:auto;font-size:12px;font-weight:600;color:var(--muted);text-align:right;max-width:48%}
+.ut-year-topic-mode.ut-year-mode-hidden{color:#8a4b36}
+@media(max-width:600px){.ut-year-topic-mode{font-size:11px;max-width:45%}}
 .ut-year-calendar-setting{display:grid;gap:6px;margin:12px 0 18px;padding:12px 13px;background:#f4f7f4;border:1px solid var(--line);border-radius:10px}
 .ut-year-calendar-setting label{display:grid;gap:7px;font-size:13px;font-weight:750}
 .ut-year-calendar-setting select{width:100%;max-width:460px;border:1px solid var(--line);border-radius:8px;background:#fff;padding:9px 11px;font:inherit;font-size:13px;font-weight:400}
@@ -3656,6 +3662,7 @@ function yearTopicSummary(group){
  stat('Uger med undervisning',String(counts.activeWeeks));
  stat('Planlagt tavletid',counts.knownMinutesBoards?yearHoursLabel(counts.plannedMinutes)+(counts.knownMinutesBoards<bs.length?'*':''):'Ukendt');
  body.append(stats);
+ body.append(yearCalendarSetting(group));
  body.append(yearEl('div','yearWeekTitle','Registrerede undervisningsgange fordelt på uger'));
  const byWeek=new Map();
  for(const b of bs){
@@ -3677,22 +3684,6 @@ function yearTopicSummary(group){
  explanation+=' Lektioner og planlagt tid er opgjort ud fra de tilknyttede tavler. Har en tavle flere emner, kan systemet ikke fordele lektionerne eller tiden præcist mellem dem.';
  if(counts.knownMinutesBoards<bs.length)explanation+=' *Den planlagte tid er ufuldstændig, fordi der mangler ringetider på nogle tavler.';
  body.append(yearEl('p','yearTopicNote',explanation));
- const calendarSetting=yearEl('div','ut-year-calendar-setting');
- const label=yearEl('label','','🗓️ Visning i undervisningskalenderen');
- const select=document.createElement('select');
- const suggested=yearCalendarAutoMode(group);
- for(const [value,text] of [
-  ['auto','Automatisk ('+(suggested==='dates'?'enkelte datoer':'sammenhængende forløb')+')'],
-  ['span','Sammenhængende forløb – fra start til slut'],
-  ['dates','Kun registrerede undervisningsdatoer'],
-  ['hide','Vis ikke i kalenderen']
- ])select.add(new Option(text,value));
- select.value=yearCalendarReadPref(group.key);
- select.setAttribute('aria-label','Kalendervisning for '+group.name);
- select.onchange=()=>{if(!yearCalendarSavePref(group.key,select.value))select.value=yearCalendarReadPref(group.key)};
- label.append(select);calendarSetting.append(label);
- calendarSetting.append(yearEl('div','yearTopicNote','Indstillingen påvirker kun kalenderen, ikke tavlerne eller undervisningsstatistikken.'));
- body.append(calendarSetting);
  const noteDetails=yearNoteDetails(bs,group.name);if(noteDetails)body.append(noteDetails);
  body.append(yearEl('div','yearLessonTitle','Tavler i forløbet'));
  const lessons=yearEl('div','yearTopicLessonList');for(const b of bs)lessons.append(yearBoardRow(b));
@@ -3710,19 +3701,55 @@ function yearTopicGroups(bs){
 }
 // Kalenderen skelner mellem sammenhængende forløb og lejlighedsvise emner.
 // Indstillingen gælder kun kalenderens visning; hverken tavler, emneord eller årsstatistik ændres.
-const yearCalendarDisplayKey='undervisningstavle.calendarDisplay.v1';
-function yearCalendarPrefId(key){return [yearSchool.value,yearClass.value,yearSubject.value,key].join('|')}
+const yearCalendarDisplayKey='undervisningstavle.calendarDisplay.v2';
+const yearCalendarLegacyKey='undervisningstavle.calendarDisplay.v1';
+const yearCalendarModeLabels={span:'Sammenhængende forløb',dates:'Enkeltstående aktiviteter',hide:'Udelad fra årsoversigten'};
+function yearCalendarValidMode(value){return Object.prototype.hasOwnProperty.call(yearCalendarModeLabels,value)}
+function yearCalendarPrefData(storageKey){
+ try{const data=JSON.parse(localStorage.getItem(storageKey)||'{}');return data&&typeof data==='object'&&!Array.isArray(data)?data:{}}catch(e){return {}}
+}
+function yearCalendarPrefId(key){return String(key||'').trim().toLocaleLowerCase('da-DK')}
 function yearCalendarReadPref(key){
- try{const data=JSON.parse(localStorage.getItem(yearCalendarDisplayKey)||'{}');const value=data?.[yearCalendarPrefId(key)];return ['span','dates','hide'].includes(value)?value:'auto'}catch(e){return 'auto'}
+ const id=yearCalendarPrefId(key),data=yearCalendarPrefData(yearCalendarDisplayKey);
+ if(Object.prototype.hasOwnProperty.call(data,id)&&yearCalendarValidMode(data[id]))return data[id];
+ // Bevar tidligere valg, hvis de ikke er i konflikt på tværs af filtre.
+ const old=yearCalendarPrefData(yearCalendarLegacyKey);
+ const modes=[...new Set(Object.entries(old).filter(([k,v])=>k.split('|').slice(3).join('|')===id&&yearCalendarValidMode(v)).map(([,v])=>v))];
+ return modes.length===1?modes[0]:'auto';
 }
 function yearCalendarSavePref(key,value){
+ if(!yearCalendarValidMode(value))return false;
  try{
-  const data=JSON.parse(localStorage.getItem(yearCalendarDisplayKey)||'{}');
-  const next=data&&typeof data==='object'&&!Array.isArray(data)?data:{};
-  if(value==='auto')delete next[yearCalendarPrefId(key)];else next[yearCalendarPrefId(key)]=value;
+  const data=yearCalendarPrefData(yearCalendarDisplayKey);
+  const next={...data,[yearCalendarPrefId(key)]:value};
   localStorage.setItem(yearCalendarDisplayKey,JSON.stringify(next));
   return true;
  }catch(e){alert('Kalendervisningen kunne ikke gemmes i denne browser.');return false}
+}
+function yearCalendarTopicStatus(group,node){
+ const saved=yearCalendarReadPref(group.key),mode=saved==='auto'?yearCalendarAutoMode(group):saved;
+ node.textContent=(saved==='auto'?'Forslag: ':'')+yearCalendarModeLabels[mode];
+ node.classList.toggle('ut-year-mode-hidden',mode==='hide');
+}
+function yearCalendarSetting(group){
+ const setting=yearEl('div','ut-year-calendar-setting');
+ const label=yearEl('label','','Visning i årsoversigten');
+ const select=document.createElement('select');
+ const saved=yearCalendarReadPref(group.key);
+ const suggestion=new Option('Forslag: '+yearCalendarModeLabels[yearCalendarAutoMode(group)]+' – vælg her','auto');
+ suggestion.disabled=true;suggestion.hidden=saved!=='auto';select.add(suggestion);
+ for(const [value,title] of Object.entries(yearCalendarModeLabels))select.add(new Option(title,value));
+ select.value=saved;
+ select.setAttribute('aria-label','Visning i årsoversigten for '+group.name);
+ select.onchange=()=>{
+  if(!yearCalendarSavePref(group.key,select.value)){select.value=yearCalendarReadPref(group.key);return}
+  suggestion.hidden=true;
+  const status=setting.closest('.yearTopicCard')?.querySelector('.ut-year-topic-mode');
+  if(status)yearCalendarTopicStatus(group,status);
+ };
+ label.append(select);setting.append(label);
+ setting.append(yearEl('div','yearTopicNote','Valget gemmes én gang for emnet, på tværs af skoleår, årgange og fag. Det ændrer kun kalenderen – tavler og statistik bevares.'));
+ return setting;
 }
 function yearCalendarDays(group){return [...new Set(group.boards.map(b=>b.date).filter(Boolean))].sort()}
 function yearCalendarAutoMode(group){
@@ -3766,6 +3793,18 @@ function yearCalendarOpenTopic(key){
  yearContent.scrollTop=Math.max(0,yearContent.scrollTop+rect.top-viewport.top-8);
  card.querySelector('summary')?.focus({preventScroll:true});
 }
+function yearCalendarHideLabel(){document.getElementById('utYearLabelPopup')?.remove()}
+function yearCalendarShowLabel(bar,name){
+ yearCalendarHideLabel();
+ const label=bar.querySelector('.ut-year-course-label');
+ if(!label||label.scrollHeight<=label.clientHeight+1&&label.scrollWidth<=label.clientWidth+1&&label.getBoundingClientRect().bottom<=bar.getBoundingClientRect().bottom)return;
+ const popup=yearEl('div','ut-year-label-popup',name);popup.id='utYearLabelPopup';popup.setAttribute('aria-hidden','true');
+ // Placér hjælpeteksten inde i modalens synlige område, uden at ændre datoens højde.
+ yearOverviewBack.querySelector('.ut-year-modal').append(popup);
+ const r=bar.getBoundingClientRect(),w=popup.offsetWidth,h=popup.offsetHeight;
+ popup.style.left=Math.max(8,Math.min(r.left,window.innerWidth-w-8))+'px';
+ popup.style.top=(r.bottom+h+8<=window.innerHeight?r.bottom+4:Math.max(8,r.top-h-4))+'px';
+}
 function yearCalendarMonth(y,m,events){
  const card=yearEl('section','ut-year-month');
  card.append(yearEl('h3','ut-year-month-name',new Date(Date.UTC(y,m,1)).toLocaleDateString('da-DK',{month:'long',year:'numeric'})));
@@ -3774,7 +3813,7 @@ function yearCalendarMonth(y,m,events){
  // Flere samtidige emner får hver deres lodrette spor i den samme måned.
  const usedUntil=[];
  for(const e of monthEvents){const starts=Math.max(first,e.start);let lane=usedUntil.findIndex(end=>end<starts);if(lane<0)lane=usedUntil.length;usedUntil[lane]=Math.min(last,e.end);e.lanesByMonth.set(y+'-'+m,lane)}
- const totalLanes=Math.max(1,usedUntil.length);
+ const totalLanes=Math.max(1,usedUntil.length);card.dataset.lanes=String(totalLanes);
  const days=yearEl('div','ut-year-month-days');
  for(let d=1;d<=31;d++){
   const exists=d<=daysInMonth,stamp=Date.UTC(y,m,d),dt=new Date(stamp),dow=dt.getUTCDay();
@@ -3788,7 +3827,8 @@ function yearCalendarMonth(y,m,events){
   const from=Math.max(first,e.start),to=Math.min(last,e.end);
   const startDay=new Date(from).getUTCDate(),endDay=new Date(to).getUTCDate();
   const count=endDay-startDay+1;if(count<1)continue;
-  const bar=yearEl('button','ut-year-course-bar',e.name);bar.type='button';
+  const bar=yearEl('button','ut-year-course-bar');bar.type='button';bar.append(yearEl('span','ut-year-course-label',e.name));
+  if(count<=2)bar.classList.add('ut-year-short');
   if(e.displayMode==='dates')bar.classList.add('ut-year-single-date');
   if(from===e.start)bar.classList.add('ut-year-begin');
   if(to===e.end)bar.classList.add('ut-year-finish');
@@ -3803,7 +3843,9 @@ function yearCalendarMonth(y,m,events){
   const when=e.displayMode==='dates'?'Registreret undervisning: '+yearCalendarDateLabel(e.segmentDate):'Forløbsperiode: '+yearCalendarDateLabel(e.first)+' – '+yearCalendarDateLabel(e.last);
   bar.title=e.name+' · '+when+' · '+e.counts.occasions+' undervisningsgange på '+e.counts.activeWeeks+' uger · Klik for at åbne emnet';
   bar.setAttribute('aria-label','Åbn '+e.name+' i årsoversigten, '+yearCalendarDateLabel(e.displayMode==='dates'?e.segmentDate:e.first)+(e.displayMode==='dates'?'':' til '+yearCalendarDateLabel(e.last)));
-  bar.onclick=()=>yearCalendarOpenTopic(e.key);
+  bar.onmouseenter=bar.onfocus=()=>yearCalendarShowLabel(bar,e.name);
+  bar.onmouseleave=bar.onblur=yearCalendarHideLabel;
+  bar.onclick=()=>{yearCalendarHideLabel();yearCalendarOpenTopic(e.key)};
   days.append(bar);
  }
  card.append(days);
@@ -3830,14 +3872,21 @@ function yearRenderCalendar(bs){
     counts:yearTopicCounts(g.boards),colorIndex:i,lanesByMonth:new Map()});
   }
  });
- yearSummary.textContent=displayed+' emner · '+yearClass.value+' · '+yearSubject.value+' · '+yearName(startYear)+'. Sammenhængende forløb vises fra første til sidste tavle; spredte aktiviteter vises på de registrerede datoer. Du kan ændre visningen for hvert emne under ”Efter emne”. Klik på en bjælke for at åbne emnet.';
+ yearSummary.textContent=displayed+' emner · '+yearClass.value+' · '+yearSubject.value+' · '+yearName(startYear)+(groups.length>displayed?' · '+(groups.length-displayed)+' udeladt':'')+'. Skift visning under ”Efter emne”. Klik på en bjælke for at åbne emnet.';
  const grid=yearEl('div','ut-year-calendar-grid');
  grid.style.setProperty('--ut-year-month-count',isAutumn?'5':'6');
  for(const month of (isAutumn?[7,8,9,10,11]:[0,1,2,3,4,5]))grid.append(yearCalendarMonth(startYear+(isAutumn?0:1),month,events));
+ // Giv måneder med samtidige emner nok plads til deres parallelle spor.
+ const months=[...grid.children];
+ const laneCounts=months.map(month=>Number(month.dataset.lanes)||1);
+ const minWidths=laneCounts.map(n=>Math.max(160,50+n*105));
+ grid.style.gridTemplateColumns=minWidths.map(w=>'minmax('+w+'px,1fr)').join(' ');
+ grid.style.minWidth=Math.max(980,minWidths.reduce((a,b)=>a+b,0)+5*(months.length-1))+'px';
  yearContent.append(grid);
  if(!groups.length)yearContent.append(yearEl('p','yearEmpty','Der er endnu ingen forløb med emneord for denne årgang og dette fag. Tilknyt dine tavler til forløb eller giv dem emneord for at få vist perioderne.'));
 }
-function renderYear(){let bs=yearBoards();const cal=yearMode==='calendar';yearChrono.classList.toggle('primary',yearMode==='chrono');yearTopics.classList.toggle('primary',yearMode==='topics');yearCalendarBtn.classList.toggle('primary',cal);yearCalendarHalfRow.classList.toggle('hidden',!cal);yearHalfAutumn.classList.toggle('primary',yearCalendarHalf==='autumn');yearHalfSpring.classList.toggle('primary',yearCalendarHalf==='spring');yearBackCalendar.classList.toggle('hidden',!yearCalendarReturn||cal);yearOverviewBack.querySelector('.ut-year-modal').classList.toggle('ut-year-calendar-active',cal);yearOverviewBack.classList.toggle('ut-year-calendar-overlay',cal);yearContent.classList.toggle('ut-year-calendar-content',cal);yearSummary.textContent=bs.length+' tavler i det valgte skoleår, årgang og fag. Tidsangivelser er planlagte lektionstider – ikke registreret fremmøde eller faktisk undervisning.';yearContent.replaceChildren();if(cal){yearRenderCalendar(bs);return}if(!bs.length){yearContent.append(yearEl("p","yearEmpty","Ingen tavler passer til filtrene. Du kan tilføje klasse, fag og tags til gamle tavler via ✎ Tavle."));return}if(yearMode==="chrono"){yearContent.append(yearStats(bs));let last="";for(let b of bs){let month=b.date.slice(0,7);if(month!==last){last=month;yearContent.append(yearEl("div","yearMonth",new Date(b.date+"T12:00").toLocaleDateString("da-DK",{month:"long",year:"numeric"})))}yearContent.append(yearBoardRow(b))}return}const groups=yearTopicGroups(bs);if(!groups.length){yearContent.append(yearEl('p','yearEmpty','Ingen tavler har tags endnu. Tilføj dem via 🏷️ ved tavlens overskrift – også på tidligere tavler.'));return}for(const group of groups){let d=yearEl('details','yearTopicCard'),summary=yearEl('summary','');d.dataset.yearTopicKey=group.key;summary.tabIndex=0;summary.append(yearEl('strong','',group.name));d.append(summary,yearTopicSummary(group));yearContent.append(d)}}
+function renderYear(){yearCalendarHideLabel();let bs=yearBoards();const cal=yearMode==='calendar';yearChrono.classList.toggle('primary',yearMode==='chrono');yearTopics.classList.toggle('primary',yearMode==='topics');yearCalendarBtn.classList.toggle('primary',cal);yearCalendarHalfRow.classList.toggle('hidden',!cal);yearHalfAutumn.classList.toggle('primary',yearCalendarHalf==='autumn');yearHalfSpring.classList.toggle('primary',yearCalendarHalf==='spring');yearBackCalendar.classList.toggle('hidden',!yearCalendarReturn||cal);yearOverviewBack.querySelector('.ut-year-modal').classList.toggle('ut-year-calendar-active',cal);yearOverviewBack.classList.toggle('ut-year-calendar-overlay',cal);yearContent.classList.toggle('ut-year-calendar-content',cal);yearSummary.textContent=bs.length+' tavler i det valgte skoleår, årgang og fag. Tidsangivelser er planlagte lektionstider – ikke registreret fremmøde eller faktisk undervisning.';yearContent.replaceChildren();if(cal){yearRenderCalendar(bs);return}if(!bs.length){yearContent.append(yearEl("p","yearEmpty","Ingen tavler passer til filtrene. Du kan tilføje klasse, fag og tags til gamle tavler via ✎ Tavle."));return}if(yearMode==="chrono"){yearContent.append(yearStats(bs));let last="";for(let b of bs){let month=b.date.slice(0,7);if(month!==last){last=month;yearContent.append(yearEl("div","yearMonth",new Date(b.date+"T12:00").toLocaleDateString("da-DK",{month:"long",year:"numeric"})))}yearContent.append(yearBoardRow(b))}return}const groups=yearTopicGroups(bs);if(!groups.length){yearContent.append(yearEl('p','yearEmpty','Ingen tavler har tags endnu. Tilføj dem via 🏷️ ved tavlens overskrift – også på tidligere tavler.'));return}for(const group of groups){let d=yearEl('details','yearTopicCard'),summary=yearEl('summary','');d.dataset.yearTopicKey=group.key;summary.tabIndex=0;const modeStatus=yearEl('span','ut-year-topic-mode');yearCalendarTopicStatus(group,modeStatus);summary.append(yearEl('strong','',group.name),modeStatus);d.append(summary,yearTopicSummary(group));yearContent.append(d)}}
+yearContent.addEventListener('scroll',yearCalendarHideLabel,{passive:true});
 yearOverviewBtn.onclick=()=>{yearMode='chrono';yearCalendarReturn=false;yearCalendarHalf=new Date().getMonth()<=6?'spring':'autumn';yearFiltersFill();renderYear();show(yearOverviewBack)};
 yearSchool.onchange=()=>{yearCalendarReturn=false;yearFilterOptions();if(yearMode==='calendar')yearCalendarNarrowFilters();renderYear()};
 yearClass.onchange=()=>{yearCalendarReturn=false;yearFilterOptions();if(yearMode==='calendar')yearCalendarNarrowFilters();renderYear()};
@@ -5519,7 +5568,7 @@ utSyncAllBoardCourseTags();
       <p>Tidligere tavler findes via <strong>📅 Årsoversigt</strong>, mens konkrete aktiviteter kan hentes igen med <strong>♻️ Genbrug punkt</strong>.</p>
 
       <h4>Årsoversigt</h4>
-      <p>Klik på <strong>📅 Årsoversigt</strong> og filtrér efter skoleår, årgang og fag. Du kan vælge <strong>Kronologisk</strong>, <strong>Efter emne</strong> eller <strong>🗓️ Kalender</strong>. Kalenderen viser ét fag og én årgang ad gangen, med måneder som kolonner og farvede forløb, der går lodret fra startdato til slutdato. Skift mellem august–december og januar–juni. Klik på en farvet forløbsbjælke for at åbne forløbet under <strong>Efter emne</strong>; brug <strong>Tilbage til kalenderen</strong> for at komme tilbage. Bjælken viser perioden fra første til sidste tavle med emnet, inklusive dagene imellem. Under <strong>Efter emne</strong> vises i stedet antal undervisningsgange, lektioner på tilknyttede tavler og uger med registreret undervisning (mellemliggende uger tæller ikke med).</p>
+      <p>Klik på <strong>📅 Årsoversigt</strong> og filtrér efter skoleår, årgang og fag. Du kan vælge <strong>Kronologisk</strong>, <strong>Efter emne</strong> eller <strong>🗓️ Kalender</strong>. Kalenderen viser ét fag og én årgang ad gangen, med måneder som kolonner og farvede forløb, der går lodret fra startdato til slutdato. Skift mellem august–december og januar–juni. Klik på en farvet forløbsbjælke for at åbne forløbet under <strong>Efter emne</strong>; brug <strong>Tilbage til kalenderen</strong> for at komme tilbage. Under <strong>Efter emne</strong> vælger du, om et emne skal vises som et sammenhængende forløb (fra første til sidste tavle), enkeltstående aktiviteter (kun på de registrerede datoer) eller udelades fra årsoversigtens kalender. Valget gemmes pr. emne på tværs af filtre og skoleår; tavler og statistik bevares. Under <strong>Efter emne</strong> vises i stedet antal undervisningsgange, lektioner på tilknyttede tavler og uger med registreret undervisning (mellemliggende uger tæller ikke med).</p>
       <p>Efter emne samler tavler med samme tag og viser bl.a. periode, antal tavler/lektioner, planlagt tid og ugefordeling. Forløbets lærer-noter kan foldes ud i en særskilt <strong>📝 Noter</strong>-sektion.</p>
       <p class="ut-help-important"><strong>Vigtigt:</strong> Årsoversigtens tidsberegninger er planlægningsoverslag baseret på tavlernes valgte skemalektioner og ringetider – ikke en registrering af faktisk undervisningstid.</p>
     `],
