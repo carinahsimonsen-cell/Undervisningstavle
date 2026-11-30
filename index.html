@@ -3001,7 +3001,7 @@ function timerUI(){
   goalLabel.append(clockInput);form.append(goalLabel);wrap.append(form);
   if(b.timer.alarmRunning){const status=document.createElement('div');status.className='sub';status.style.textAlign='center';status.textContent=boardText('Alarmen er aktiveret','Alarm is set','Alarm ist aktiviert');wrap.append(status)}
  }else{
-  const mode=document.createElement('div');mode.className='timerMode editonly';
+  const mode=document.createElement('div');mode.className='timerMode';
   const label=document.createElement('label');label.textContent=boardText('Visning: ','Display: ','Anzeige: ');
   const choice=document.createElement('select');choice.setAttribute('aria-label','Timervisning');
   choice.innerHTML='<option value="digital">Digital nedtælling</option><option value="visual">Visuel timer</option>';
