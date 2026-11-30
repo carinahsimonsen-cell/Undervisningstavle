@@ -51,6 +51,25 @@ const label = (name,iso) => `${String(name||'').trim()} · ${yearOf(iso)}`;
 // An individual teacher may name a class differently on their own board.
 // Shared calendar class IDs come from previously published calendar posts.
 const classChoiceStore = (uid,sourceClassId,iso) => `utElevClassChoice:${uid}:${sourceClassId}:${yearOf(iso)}`;
+
+// Mine forløb / materialebanker on the current Undervisningstavle browser.
+// Local PDFs/files have no public URL and must never be shown as pupil links.
+function sharedMaterialBankLinks(){
+  let courses=[];
+  try{const parsed=JSON.parse(localStorage.getItem('undervisningstavle.forloeb.v1')||'[]');if(Array.isArray(parsed))courses=parsed}catch{}
+  const result=[];
+  for(const course of courses){
+    for(const material of (Array.isArray(course?.materials)?course.materials:[])){
+      if(material?.type!=='link')continue;
+      const address=url(material.url);
+      if(!address||!address.startsWith('https:'))continue;
+      const normalized=studentMaterial({name:material.name||material.fileName||'Link',url:address,slideStart:material.slideStart});
+      if(normalized)result.push({...normalized,courseName:String(course.name||'Uden forløb')});
+    }
+  }
+  return result;
+}
+
 const similarClassName = str => String(str||'').normalize('NFKC').toLocaleLowerCase('da-DK').replace(/[^\p{L}\p{N}]/gu,'');
 const uidSafe = str => String(str||'').replace(/[^a-zA-Z0-9_-]/g,'-').slice(0,160);
 function noteMessage(err) { return ({'auth/invalid-credential':'Ugyldig mail eller adgangskode.','auth/invalid-email':'Ugyldig mailadresse.','permission-denied':'Du har ikke læreradgang til at offentliggøre.','auth/too-many-requests':'For mange forsøg. Prøv senere.'})[err?.code] || err?.message || String(err) }
@@ -64,7 +83,7 @@ function baseStyle(){if(document.getElementById('elevcal-teacher-style'))return;
 .elevcal-editor .row-buttons{display:flex;flex-wrap:wrap;gap:8px;margin-top:17px}.elevcal-editor .info{background:#edf5ee;border-radius:8px;padding:10px;margin:9px 0}.elevcal-editor .error{background:#fff0eb;color:#793b2b;border-radius:8px;padding:10px;margin:9px 0}
 .elevcal-editor .ec-class-choice{padding:12px 14px;border:1px solid #d6e5da;background:#f4f8f3;border-radius:10px;margin:16px 0 10px}.elevcal-editor .ec-class-choice select{display:block;width:100%;margin-top:7px;padding:10px;border:1px solid #becdc3;border-radius:8px;font:inherit;background:#fff;color:#223429}.elevcal-editor .ec-class-choice .muted{margin:6px 0 0}.elevcal-editor .ec-class-choice input{margin-top:8px}
 .elevcal-editor .ec-homework-materials{margin-top:16px;border-top:1px solid #e3e9e3;padding-top:3px}.elevcal-editor .ec-choose-material{display:flex;align-items:end;gap:8px;margin:9px 0}.elevcal-editor .ec-choose-material select{min-width:0;flex:1;padding:10px;border:1px solid #becdc3;border-radius:8px;background:#fff;color:#223429;font:inherit}.elevcal-editor .ec-choose-material button{flex-shrink:0}@media(max-width:600px){.elevcal-editor .ec-choose-material{flex-wrap:wrap}.elevcal-editor .ec-choose-material select{flex-basis:100%}}
-.elevcal-editor .ec-delete{margin-left:auto;border:1px solid #dcb4b4;background:#fff7f7;color:#9b3030;font-weight:600}.elevcal-editor .ec-delete:hover{background:#ffeded}
+.elevcal-editor .ec-bank-picker{border:1px solid #d5e0d8;border-radius:10px;padding:12px;margin:12px 0;background:#f9fbf9}.elevcal-editor .ec-bank-picker input{margin:4px 0 10px}.elevcal-editor .ec-bank-results{max-height:250px;overflow:auto;display:grid;gap:6px}.elevcal-editor .ec-bank-result{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px;border:1px solid #e1e9e3;border-radius:8px;background:#fff}.elevcal-editor .ec-bank-result small{display:block;color:#637366}.elevcal-editor .ec-bank-result .btn{flex-shrink:0}.elevcal-editor .ec-bank-toggle{margin-left:8px}.elevcal-editor .ec-delete{margin-left:auto;border:1px solid #dcb4b4;background:#fff7f7;color:#9b3030;font-weight:600}.elevcal-editor .ec-delete:hover{background:#ffeded}
 .elevcal-editor .checklist{border:1px solid #e3e9e3;border-radius:9px;max-height:220px;overflow:auto;padding:6px 12px}.elevcal-editor .linkline{display:grid;grid-template-columns:1fr 2fr auto;gap:8px;align-items:end;margin:8px 0}
 @media(max-width:600px){.elevcal-editor{padding:14px}.elevcal-editor .linkline{grid-template-columns:1fr}.elevcal-editor .row-buttons button{width:100%}}
 `;document.head.append(css)}
@@ -132,7 +151,7 @@ export async function openTeacherCalendar(){
      const existingSlides=new Set(links.map(l=>slidesInfo(l.url)?.id).filter(Boolean));
      for(const a of originalAttachments){const info=slidesInfo(a.url);if(info&&!existingSlides.has(info.id)){links.push({...a});existingSlides.add(info.id)}}
    }
-   d.innerHTML=header()+`${demo?'<div class="info">🧪 Prøvevisning: Opslagene gemmes kun i denne browser. De er ikke offentlige og kan ikke ses på andre enheder endnu.</div>':''}<div class="muted">Gennemse og ret teksten. Du bestemmer, hvad der vises for eleverne. Faste grupper, fravær og lærernoter overføres ikke.</div><div class="ec-class-choice"><label class="field" for="ec-class" style="margin-top:0">Klasse i elevkalenderen</label><p class="muted">Vælg den fælles klasse – den behøver ikke hedde det samme som på din tavle. Valget huskes for din klasse på denne computer.</p><select id="ec-class"></select><div id="ec-class-new" style="display:none"><label class="field" for="ec-class-name">Navn på ny klasse</label><input id="ec-class-name" maxlength="100" placeholder="Fx 7.A"></div></div><label class="field">Hentet fra dagsordenen</label><div class="checklist" id="ec-items"></div><label class="field" for="ec-text">Indhold til eleverne</label><textarea id="ec-text"></textarea><label class="field">Materialer og links</label><div class="checklist" id="ec-links"></div><button class="btn" type="button" id="ec-addlink" style="margin-top:8px">+ Tilføj link</button><label class="field" for="ec-homework">Lektier (valgfrit)</label><textarea id="ec-homework" style="min-height:70px" placeholder="Fx Læs side 12–18"></textarea><label class="field" for="ec-due">Lektier til dato</label><input id="ec-due" type="date"><div class="ec-homework-materials"><label class="field">Materialer til lektien (valgfrit)</label><div class="muted">Vælg et materiale fra tavlen, eller indsæt et andet link. De følger kun lektien, ikke undervisningens materialeliste.</div><div class="ec-choose-material"><select id="ec-hw-from-board" aria-label="Vælg materiale fra tavlen"></select><button class="btn" type="button" id="ec-hw-add-board">Tilføj valgt</button></div><div id="ec-homework-links"></div><button class="btn" type="button" id="ec-hw-addlink">+ Tilføj andet link</button></div><div class="muted" style="margin-top:12px">I kalenderen vises lektien på dagen, den gives. Under »Kun lektier« vises den på datoen, den skal være lavet til. Lokale filer kan ikke overføres automatisk; indsæt et link, som eleverne må åbne.</div><div id="ec-message"></div><div class="row-buttons"><button class="btn primary" id="ec-publish">${demo?'Gem i prøvekalender':current?'Opdater elevopslag':'Offentliggør'}</button>${demo?'': '<button class="btn" id="ec-draft">Gem kladde</button>'}<button class="btn" id="ec-preview">👁 Vis for klassen</button>${serverPublished?'<button class="btn ec-delete" type="button" id="ec-delete">Slet fra elevkalender</button>':''}${demo?'':'<button class="btn" id="ec-logout">Log ud</button>'}</div>`;
+   d.innerHTML=header()+`${demo?'<div class="info">🧪 Prøvevisning: Opslagene gemmes kun i denne browser. De er ikke offentlige og kan ikke ses på andre enheder endnu.</div>':''}<div class="muted">Gennemse og ret teksten. Du bestemmer, hvad der vises for eleverne. Faste grupper, fravær og lærernoter overføres ikke.</div><div class="ec-class-choice"><label class="field" for="ec-class" style="margin-top:0">Klasse i elevkalenderen</label><p class="muted">Vælg den fælles klasse – den behøver ikke hedde det samme som på din tavle. Valget huskes for din klasse på denne computer.</p><select id="ec-class"></select><div id="ec-class-new" style="display:none"><label class="field" for="ec-class-name">Navn på ny klasse</label><input id="ec-class-name" maxlength="100" placeholder="Fx 7.A"></div></div><label class="field">Hentet fra dagsordenen</label><div class="checklist" id="ec-items"></div><label class="field" for="ec-text">Indhold til eleverne</label><textarea id="ec-text"></textarea><label class="field">Materialer og links</label><div class="checklist" id="ec-links"></div><button class="btn" type="button" id="ec-addlink" style="margin-top:8px">+ Tilføj link</button><button class="btn ec-bank-toggle" type="button" id="ec-bank-lesson">📁 Hent fra materialebanken</button><label class="field" for="ec-homework">Lektier (valgfrit)</label><textarea id="ec-homework" style="min-height:70px" placeholder="Fx Læs side 12–18"></textarea><label class="field" for="ec-due">Lektier til dato</label><input id="ec-due" type="date"><div class="ec-homework-materials"><label class="field">Materialer til lektien (valgfrit)</label><div class="muted">Vælg et materiale fra tavlen, eller indsæt et andet link. De følger kun lektien, ikke undervisningens materialeliste.</div><div class="ec-choose-material"><select id="ec-hw-from-board" aria-label="Vælg materiale fra tavlen"></select><button class="btn" type="button" id="ec-hw-add-board">Tilføj valgt</button></div><div id="ec-homework-links"></div><button class="btn" type="button" id="ec-hw-addlink">+ Tilføj andet link</button><button class="btn ec-bank-toggle" type="button" id="ec-bank-homework">📁 Hent fra materialebanken</button></div><div class="muted" style="margin-top:12px">I kalenderen vises lektien på dagen, den gives. Under »Kun lektier« vises den på datoen, den skal være lavet til. Lokale filer kan ikke overføres automatisk; indsæt et link, som eleverne må åbne.</div><div id="ec-message"></div><div class="row-buttons"><button class="btn primary" id="ec-publish">${demo?'Gem i prøvekalender':current?'Opdater elevopslag':'Offentliggør'}</button>${demo?'': '<button class="btn" id="ec-draft">Gem kladde</button>'}<button class="btn" id="ec-preview">👁 Vis for klassen</button>${serverPublished?'<button class="btn ec-delete" type="button" id="ec-delete">Slet fra elevkalender</button>':''}${demo?'':'<button class="btn" id="ec-logout">Log ud</button>'}</div>`;
     wireClose();
     const classSelector=$(d,'#ec-class'),classNew=$(d,'#ec-class-new'),classNameInput=$(d,'#ec-class-name');
     const mapStorageKey=classChoiceStore(account.uid,b.classId||b.id,date);
@@ -192,6 +211,41 @@ export async function openTeacherCalendar(){
    };
    $(d,'#ec-hw-addlink').onclick=()=>{homeworkLinks.push({name:'',url:''});redrawHomeworkLinks()};
    redrawHomeworkLinks();
+   // Reuse existing links in Mine forløb; do not modify the source materials.
+   // Each button opens a separate picker for lesson links or homework links.
+   function openMaterialBankPicker(target){
+     d.querySelector('#ec-bank-picker')?.remove();
+     const bank=sharedMaterialBankLinks();
+     const picker=document.createElement('div');picker.id='ec-bank-picker';picker.className='ec-bank-picker';
+     const heading=document.createElement('div');heading.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:10px';
+     const title=document.createElement('strong');title.textContent=target==='lesson'?'Vælg undervisningsmateriale':'Vælg lektiemateriale';
+     const closeButton=document.createElement('button');closeButton.type='button';closeButton.className='btn';closeButton.textContent='✕ Luk';closeButton.onclick=()=>picker.remove();heading.append(title,closeButton);
+     picker.append(heading);
+     const caption=document.createElement('p');caption.className='muted';caption.textContent='Links fra Mine forløb/materialebanken på denne computer. Lokalt gemte PDF-filer kan ikke deles automatisk med elever.';picker.append(caption);
+     const search=document.createElement('input');search.type='search';search.placeholder='Søg efter forløb eller materiale …';search.setAttribute('aria-label','Søg i materialebanken');picker.append(search);
+     const results=document.createElement('div');results.className='ec-bank-results';picker.append(results);
+     const addLink=item=>{
+       const dest=target==='lesson'?links:homeworkLinks;
+       if(dest.some(x=>x.url===item.url)){status('Dette materiale er allerede tilføjet.');return}
+       dest.push({name:item.name,url:item.url,...(item.slideStart?{slideStart:item.slideStart}:{})});
+       if(target==='lesson')redrawLinks();else redrawHomeworkLinks();
+       picker.remove();status('Materialet er tilføjet. Husk at gemme/opdatere opslaget.');
+     };
+     const renderResults=()=>{
+       results.replaceChildren();const q=search.value.trim().toLocaleLowerCase('da-DK');
+       const matches=bank.filter(x=>!q||`${x.courseName} ${x.name} ${x.url}`.toLocaleLowerCase('da-DK').includes(q)).slice(0,100);
+       if(!matches.length){const empty=document.createElement('p');empty.className='muted';empty.textContent=bank.length?'Ingen materialer matcher søgningen.':'Ingen delbare links i materialebanken på denne computer.';results.append(empty);return}
+       for(const item of matches){
+         const row=document.createElement('div');row.className='ec-bank-result';
+         const info=document.createElement('div');const name=document.createElement('strong');name.textContent=item.name;const course=document.createElement('small');course.textContent=item.courseName;info.append(name,course);
+         const button=document.createElement('button');button.type='button';button.className='btn';button.textContent='Tilføj';button.onclick=()=>addLink(item);row.append(info,button);results.append(row);
+       }
+     };
+     search.oninput=renderResults;renderResults();
+     const anchor=$(d,target==='lesson'?'#ec-bank-lesson':'#ec-bank-homework');anchor.after(picker);search.focus();
+   }
+   $(d,'#ec-bank-lesson').onclick=()=>openMaterialBankPicker('lesson');
+   $(d,'#ec-bank-homework').onclick=()=>openMaterialBankPicker('homework');
    async function save(published){
      if(!demo&&(!authValidated||!auth.currentUser))return error('Log ind som godkendt lærer først.');
      const hw=$(d,'#ec-homework').value.trim(),due=$(d,'#ec-due').value;
@@ -261,7 +315,16 @@ export async function studentCalendar(){
  function badge(subject){const [bg,ink]=subjectColors(subject);return `<span class="subject" style="background:${bg};color:${ink}">${esc(subject)}</span>`}
  function matLinks(e,homeworkOnly=false){return (homeworkOnly?(e.homeworkMaterials||[]):(e.materials||[])).map(studentMaterial).filter(Boolean).map(m=>`<a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer" class="material">${slidesInfo(m.url)?'🎞️':'📄'} ${esc(m.name||'Materiale')}</a>`).join('')}
  function card(e,context){let content='';if(context==='due'){content=`<div class="homework"><strong>Lektier til i dag:</strong> ${esc(e.homework)}</div>`;if(matLinks(e,true))content+=`<div class="materials">${matLinks(e,true)}</div>`}else{if(e.text)content+=`<div class="bodytext">${esc(e.text)}</div>`;if(matLinks(e))content+=`<div class="materials">${matLinks(e)}</div>`;if(e.homework)content+=`<div class="homework"><strong>Lektier til ${esc(formatDate(e.dueDate))}:</strong> ${esc(e.homework)}</div>`}const [bg,ink]=subjectColors(e.subject);return `<article class="entry" style="--subject-bg:${bg};--subject-color:${ink}">${badge(e.subject)}${content}${teacherPage&&state.teacherVerified&&state.teacher?.uid===e.ownerUid?`<div class="teacher-actions"><button type="button" data-edit="${esc(e.id)}">✎ Rediger</button><button type="button" class="danger" data-delete="${esc(e.id)}">Slet opslag</button></div>`:''}</article>`}
- function group(entries,filter){const days=new Map();for(const e of entries){const date=e.displayDate;if(filter&&date!==filter)continue;if(!days.has(date))days.set(date,[]);days.get(date).push(e)}return [...days].sort((a,b)=>b[0].localeCompare(a[0]))}
+ function group(entries,filter){
+   const days=new Map();for(const e of entries){const date=e.displayDate;if(filter&&date!==filter)continue;if(!days.has(date))days.set(date,[]);days.get(date).push(e)}
+   // Today first, then future dates ascending; past dates descending.
+   // The current day's cards automatically move into the past at midnight on next load.
+   return [...days].sort((a,b)=>{
+     const aPast=a[0]<today,bPast=b[0]<today;
+     if(aPast!==bPast)return aPast?1:-1;
+     return aPast?b[0].localeCompare(a[0]):a[0].localeCompare(b[0]);
+   });
+ }
  function current(){return state.entries.filter(x=>x.classKey===state.classKey)}
  function render(){
   const published=current();
@@ -278,7 +341,7 @@ export async function studentCalendar(){
   const groups=group(all);
   const upcomingHomeworkCount=new Set(homeworks.filter(e=>e.dueDate>=today).map(e=>e.id||`${e.classKey}|${e.subject}|${e.date}|${e.dueDate}|${e.homework}`)).size;
   const homeworkHint=upcomingHomeworkCount?`<span class="homework-hint">Du har ${upcomingHomeworkCount} kommende ${upcomingHomeworkCount===1?'lektie':'lektier'}</span>`:'';
-  root.innerHTML=`${demo?'<div class="notice" style="margin:0 0 16px;background:#fff8e9;border-color:#e4d4ad">🧪 <strong>Prøvevisning</strong> – kun opslag gemt i denne browser. Dette er ikke offentliggjort til eleverne.</div>':''}<header><div><h1>Klassens kalender</h1><p>Undervisning · Materialer · Lektier</p></div>${teacherPage?`<div class="teacher-header">${state.teacherVerified?`<span class="teacher-ready">✓ Læreradministration</span><button type="button" id="teacherLogout">Log ud</button>`:`<button type="button" id="teacherLogin">🔐 Log ind som lærer</button>`}</div>`:'<span class="cal-icon">📅</span>'}</header><div class="filters"><label>Klasse<select id="classSelect">${classOptions}</select></label><label>Fag<select id="subjectSelect">${subjectOptions}</select></label><div class="tabs"><button id="tabAll" class="${state.onlyHomework?'':'active'}">Kalender</button><button id="tabHw" class="${state.onlyHomework?'active':''}">Kun lektier${homeworkHint}</button></div></div><div id="timeline">${groups.length?groups.map(([day,items])=>`<section class="day${state.onlyHomework&&day<today?' past-due':''}" data-day="${esc(day)}"><h2>${esc(formatDate(day))}</h2><div class="day-entries">${items.map(e=>card(e,e.kind==='due'?'due':'lesson')).join('')}</div></section>`).join(''):'<div class="notice">Ingen opslag i denne visning endnu.</div>'}</div><footer>Opslagene opdateres af klassens lærere. I »Kun lektier« vises lektier på datoen, de skal være lavet til.</footer>`;
+  root.innerHTML=`${demo?'<div class="notice" style="margin:0 0 16px;background:#fff8e9;border-color:#e4d4ad">🧪 <strong>Prøvevisning</strong> – kun opslag gemt i denne browser. Dette er ikke offentliggjort til eleverne.</div>':''}<header><div><h1>Klassens kalender</h1><p>Undervisning · Materialer · Lektier</p></div>${teacherPage?`<div class="teacher-header">${state.teacherVerified?`<span class="teacher-ready">✓ Læreradministration</span><button type="button" id="teacherLogout">Log ud</button>`:`<button type="button" id="teacherLogin">🔐 Log ind som lærer</button>`}</div>`:'<span class="cal-icon">📅</span>'}</header><div class="filters"><label>Klasse<select id="classSelect">${classOptions}</select></label><label>Fag<select id="subjectSelect">${subjectOptions}</select></label><div class="tabs"><button id="tabAll" class="${state.onlyHomework?'':'active'}">Kalender</button><button id="tabHw" class="${state.onlyHomework?'active':''}">Kun lektier${homeworkHint}</button></div></div><div id="timeline">${groups.length?groups.map(([day,items])=>`<section class="day${state.onlyHomework&&day<today?' past-due':''}" data-day="${esc(day)}"><h2>${day===today?'<span style="display:inline-block;background:#d9ece0;color:#265942;padding:2px 9px;border-radius:8px;font-size:13px;margin-right:6px">I dag</span> ':''}${esc(formatDate(day))}</h2><div class="day-entries">${items.map(e=>card(e,e.kind==='due'?'due':'lesson')).join('')}</div></section>`).join(''):'<div class="notice">Ingen opslag i denne visning endnu.</div>'}</div><footer>Opslagene opdateres af klassens lærere. I »Kun lektier« vises lektier på datoen, de skal være lavet til.</footer>`;
   if(teacherPage){
     const login=$(root,'#teacherLogin');if(login)login.onclick=()=>teacherLogin();
     const logout=$(root,'#teacherLogout');if(logout)logout.onclick=async()=>{if(!teacherServices)return;await teacherServices.authSdk.signOut(teacherServices.auth);state.teacher=null;state.teacherVerified=false;render()};
