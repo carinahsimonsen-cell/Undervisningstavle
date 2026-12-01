@@ -3000,73 +3000,61 @@ function utOpenAgendaTimeAdjust(item){
 }
 function utEnsurePointTimer(item){const b=board();if(!b||utAgendaTimerKind(item)==='none')return;if(b.utAgendaTimerSignature===utAgendaTimerKey(item)&&b.widgets.some(w=>w.type==='timer'))return;utLoadPointTimer(item);renderWidgets();}
 function utOpenSlideshowTimerAdjust(){
- const b=board();if(!b)return;
- const linkedId=b.utAgendaTimerItemId||b.widgets?.find(w=>w.type==='timer'&&w.utAgendaItemId)?.utAgendaItemId;
- const linkedItem=(b.items||[]).find(x=>x.id===linkedId)||utAgendaActiveItem();
- if(linkedItem&&utAgendaTimerKind(linkedItem)!=='none'){utOpenAgendaTimeAdjust(linkedItem);return}
- let back=document.getElementById('utLooseTimerAdjustBack');
- if(!back){
-  back=document.createElement('div');back.id='utLooseTimerAdjustBack';back.className='modalback';
-  back.innerHTML='<div class="modal" style="width:min(520px,94vw)"><h2>⏱ Ændr tid</h2><div class="field"><label>Ny tid</label><div class="grid2" style="gap:8px"><div><label class="sub" for="utLooseTimerMinutes">Minutter</label><input id="utLooseTimerMinutes" type="number" min="0" max="180" step="1" inputmode="numeric"></div><div><label class="sub" for="utLooseTimerSeconds">Sekunder</label><input id="utLooseTimerSeconds" type="number" min="0" max="59" step="1" inputmode="numeric"></div></div></div><div class="mactions"><button class="btn primary" type="button" id="utLooseTimerSet">Sæt ny tid</button><button class="btn" type="button" id="utLooseTimerClose">Luk</button></div></div>';
-  document.body.append(back);back.onclick=e=>{if(e.target===back)hide(back)};back.querySelector('#utLooseTimerClose').onclick=()=>hide(back);
- }
- const minInput=back.querySelector('#utLooseTimerMinutes'),secInput=back.querySelector('#utLooseTimerSeconds');
- const total=Math.max(0,+b.timer?.initial||+b.timer?.seconds||0);minInput.value=Math.floor(total/60)||'';secInput.value=total%60||'';
- back.querySelector('#utLooseTimerSet').onclick=()=>{const seconds=Math.max(0,(+minInput.value||0)*60+Math.max(0,Math.min(59,+secInput.value||0)));if(!seconds){alert(boardText('Angiv minutter og/eller sekunder.','Enter minutes and/or seconds.','Minuten und/oder Sekunden eingeben.'));return}setTimer(seconds);refreshOpenTimerSides();updateTimerDisplays();hide(back)};
- show(back);setTimeout(()=>minInput.focus(),0);
+ const b=board();if(!b?.timer)return;
+ const linkedItem=(b.items||[]).find(x=>x.id===b.utAgendaTimerItemId&&utAgendaTimerKind(x)!=='none');
+ const tr=(da,en,de)=>boardText(da,en,de,b);
+ document.getElementById('utUnifiedTimerDialog')?.remove();
+ const dlg=document.createElement('dialog');dlg.id='utUnifiedTimerDialog';dlg.className='ut-timer-settings';
+ const h=document.createElement('h2');h.textContent=tr('⏱ Ændr tid','⏱ Change time','⏱ Zeit ändern');dlg.append(h);
+ const form=document.createElement('form');dlg.append(form);
+ function field(label,control){const el=document.createElement('label');el.className='ut-timer-field';el.append(document.createTextNode(label),control);return el}
+ function select(options,value){const el=document.createElement('select');options.forEach(([v,t])=>el.add(new Option(t,v)));el.value=value;return el}
+ const mode=select([['timer',tr('Nedtælling','Countdown','Countdown')],['alarm',tr('Alarm på bestemt klokkeslæt','Alarm at a specific time','Alarm zur Uhrzeit')]],utTimerMode(b));mode.id='utUnifiedTimerMode';form.append(field(tr('Funktion','Mode','Funktion'),mode));
+ const duration=document.createElement('div');duration.className='ut-timer-duration';const min=document.createElement('input'),sec=document.createElement('input');
+ for(const [el,id,max] of [[min,'utUnifiedTimerMinutes',180],[sec,'utUnifiedTimerSeconds',59]]){el.type='number';el.id=id;el.min='0';el.max=String(max);el.step='1';el.inputMode='numeric'}
+ const originalTotal=Math.max(0,+b.timer.initial||0);const initial=originalTotal||300;min.value=Math.floor(initial/60);sec.value=initial%60;
+ duration.append(field(tr('Minutter','Minutes','Minuten'),min),field(tr('Sekunder','Seconds','Sekunden'),sec));form.append(duration);
+ const quick=document.createElement('div');quick.className='ut-timer-quick';for(const delta of [-5,-1,1,5]){const btn=document.createElement('button');btn.type='button';btn.className='btn';btn.textContent=(delta>0?'+':'−')+Math.abs(delta)+' min';btn.onclick=()=>{const v=Math.max(1,Math.min(10800,(+min.value||0)*60+(+sec.value||0)+delta*60));min.value=Math.floor(v/60);sec.value=v%60};quick.append(btn)}form.append(quick);
+ const time=document.createElement('input');time.type='time';time.step='60';time.id='utUnifiedAlarmTime';time.value=utValidAgendaAlarm(b.timer.alarmTime)?b.timer.alarmTime:'10:35';const timeField=field(tr('Ring kl.','Ring at','Klingeln um'),time);form.append(timeField);
+ const style=select([['digital',tr('Digital nedtælling','Digital countdown','Digitaler Countdown')],['visual',tr('Visuel timer (Time Timer)','Visual timer (Time Timer)','Visueller Timer (Time Timer)')]],timerStyle(b));style.id='utUnifiedTimerStyle';const styleField=field(tr('Visning','Display','Anzeige'),style);form.append(styleField);
+ function checkbox(text,checked,id){const el=document.createElement('label');el.className='ut-timer-check';const c=document.createElement('input');c.type='checkbox';c.checked=checked;c.id=id;el.append(c,document.createTextNode(text));return [el,c]}
+ const [digitsField,digits]=checkbox(tr('Vis også tal','Show digits','Zahlen anzeigen'),timerShowDigits(b),'utUnifiedTimerDigits');const [soundField,sound]=checkbox(tr('Afspil lyd','Play sound','Ton abspielen'),!!state.sound,'utUnifiedTimerSound');form.append(digitsField,soundField);
+ const status=document.createElement('div');status.className='sub ut-timer-settings-error';status.setAttribute('role','alert');form.append(status);
+ const actions=document.createElement('div');actions.className='mactions';const apply=document.createElement('button');apply.type='submit';apply.className='btn primary';apply.textContent=tr('Gem','Save','Speichern');const cancel=document.createElement('button');cancel.type='button';cancel.className='btn';cancel.textContent=tr('Annuller','Cancel','Abbrechen');cancel.onclick=()=>dlg.close();actions.append(apply,cancel);form.append(actions);
+ function sync(){const isAlarm=mode.value==='alarm';duration.hidden=isAlarm;quick.hidden=isAlarm;timeField.hidden=!isAlarm;styleField.hidden=isAlarm;digitsField.hidden=isAlarm||style.value!=='visual';min.disabled=sec.disabled=isAlarm;time.disabled=!isAlarm;status.textContent=''}mode.onchange=style.onchange=sync;sync();
+ form.onsubmit=e=>{e.preventDefault();if(board()!==b){dlg.close();return}const next=mode.value,old=utTimerMode(b),total=(+min.value||0)*60+(+sec.value||0);if(next==='timer'&&(!Number.isInteger(total)||total<1||total>10800)){status.textContent=tr('Angiv en gyldig varighed.','Enter a valid duration.','Gültige Dauer eingeben.');return}if(next==='alarm'&&!utValidAgendaAlarm(time.value)){status.textContent=tr('Vælg et gyldigt klokkeslæt.','Choose a valid time.','Gültige Uhrzeit wählen.');return}
+  const changed=next!==old||(next==='alarm'?time.value!==b.timer.alarmTime:total!==originalTotal);
+  b.timer.style=style.value;b.timer.showDigits=digits.checked;state.sound=sound.checked;
+  if(changed){
+   if(next==='timer'&&old==='timer'&&linkedItem&&utAgendaTimerKind(linkedItem)==='timer'){
+    utSetAgendaMinutes(linkedItem,total/60);
+   }else{
+    utStopClockForReset();b.timer.mode=next;
+    if(next==='alarm'){b.timer.alarmTime=time.value;b.timer.seconds=0;b.timer.initial=0;if(linkedItem){linkedItem.utAlarmTime=time.value;linkedItem.mins=0}}
+    else{b.timer.seconds=total;b.timer.initial=total;if(linkedItem){delete linkedItem.utAlarmTime;linkedItem.mins=total/60}}
+    if(linkedItem)b.utAgendaTimerSignature=utAgendaTimerKey(linkedItem);
+   }
+  }
+  save();dlg.close();renderAgenda();renderWidgets();refreshOpenTimerSides();updateTimerDisplays();
+ };
+ dlg.addEventListener('close',()=>dlg.remove());dlg.addEventListener('click',e=>{if(e.target===dlg){const r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dlg.close()}});
+ (document.fullscreenElement||document.body).append(dlg);dlg.showModal();
 }
 function timerUI(){
- const b=board(),wrap=document.createElement('div');
- const typeRow=document.createElement('div');typeRow.className='timerMode';
- const modeLabel=document.createElement('label');modeLabel.textContent=boardText('Funktion: ','Mode: ','Funktion: ');
- const typeSel=document.createElement('select');typeSel.setAttribute('aria-label',boardText('Timer eller alarm','Timer or alarm','Timer oder Alarm'));
- [['timer',boardText('Timer','Timer','Timer')],['alarm',boardText('Alarm (klokkeslæt)','Alarm (clock time)','Alarm (Uhrzeit)')]].forEach(([value,title])=>typeSel.add(new Option(title,value)));
- typeSel.value=utTimerMode(b);typeSel.onchange=()=>{utStopClockForReset();b.timer.mode=typeSel.value;save();renderWidgets();refreshOpenTimerSides()};
- modeLabel.append(typeSel);typeRow.append(modeLabel);wrap.append(typeRow);
- if(utTimerMode(b)==='alarm'){
-  const now=document.createElement('div');now.className='timerDigits';now.dataset.alarmClockNow='1';now.textContent=new Date().toLocaleTimeString('da-DK',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-  const nowLabel=document.createElement('div');nowLabel.className='sub';nowLabel.style.textAlign='center';nowLabel.textContent=boardText('Klokken er nu','Current time','Aktuelle Uhrzeit');
-  wrap.append(nowLabel,now);
-  const form=document.createElement('div');form.className='timerrow';form.style.alignItems='center';
-  const goalLabel=document.createElement('label');goalLabel.textContent=boardText('Ring kl. ','Ring at ','Klingeln um ');
-  const clockInput=document.createElement('input');clockInput.type='time';clockInput.step='60';clockInput.value=b.timer.alarmTime||'10:35';clockInput.style.cssText='width:125px;min-height:38px;padding:4px;border:1px solid var(--line);border-radius:7px;background:#fff';
-  clockInput.disabled=!!b.timer.alarmRunning;
-  clockInput.onchange=()=>{if(/^([01]\d|2[0-3]):[0-5]\d$/.test(clockInput.value)){b.timer.alarmTime=clockInput.value;const linked=b.items?.find(x=>x.id===b.utAgendaTimerItemId);if(utAgendaTimerKind(linked)==='alarm'){linked.utAlarmTime=clockInput.value;b.utAgendaTimerSignature=utAgendaTimerKey(linked)}save();renderAgenda();refreshOpenTimerSides()}};
-  goalLabel.append(clockInput);form.append(goalLabel);wrap.append(form);
-  if(b.timer.alarmRunning){const status=document.createElement('div');status.className='sub';status.style.textAlign='center';status.textContent=boardText('Alarmen er aktiveret','Alarm is set','Alarm ist aktiviert');wrap.append(status)}
+ const b=board(),wrap=document.createElement('div');wrap.className='ut-compact-timer';const isAlarm=utTimerMode(b)==='alarm',isRunning=isAlarm?!!b.timer.alarmRunning:!!b.timer.running;
+ if(isAlarm){
+  const label=document.createElement('div');label.className='ut-compact-timer-caption';label.textContent=boardText('Ring kl.','Ring at','Klingeln um');
+  const d=document.createElement('div');d.className='timer ut-compact-timer-value';d.textContent=b.timer.alarmTime||'10:35';wrap.append(label,d);
+  const status=document.createElement('div');status.className='ut-compact-timer-caption';status.textContent=isRunning?boardText('🔔 Alarmen er aktiveret','🔔 Alarm is set','🔔 Alarm ist aktiviert'):boardText('Alarm ikke aktiveret','Alarm not set','Alarm nicht aktiviert');wrap.append(status);
+  const now=document.createElement('div');now.className='ut-compact-timer-now';now.append(document.createTextNode(boardText('Klokken er nu: ','Current time: ','Aktuelle Uhrzeit: ')));const digits=document.createElement('span');digits.dataset.alarmClockNow='1';digits.textContent=new Date().toLocaleTimeString('da-DK',{hour:'2-digit',minute:'2-digit',second:'2-digit'});now.append(digits);wrap.append(now);
  }else{
-  const mode=document.createElement('div');mode.className='timerMode';
-  const label=document.createElement('label');label.textContent=boardText('Visning: ','Display: ','Anzeige: ');
-  const choice=document.createElement('select');choice.setAttribute('aria-label','Timervisning');
-  choice.innerHTML='<option value="digital">Digital nedtælling</option><option value="visual">Visuel timer</option>';
-  choice.value=timerStyle(b);choice.onchange=()=>{b.timer.style=choice.value;save();renderWidgets();refreshOpenTimerSides()};
-  label.append(choice);mode.append(label);
-  const digitsToggle=document.createElement('label');digitsToggle.style.cssText='display:flex;align-items:center;gap:5px';
-  const check=document.createElement('input');check.type='checkbox';check.checked=timerShowDigits(b);
-  check.onchange=()=>{b.timer.showDigits=check.checked;save();renderWidgets();refreshOpenTimerSides()};
-  digitsToggle.append(check,document.createTextNode(boardText('Vis også tal','Show digits','Zahlen anzeigen')));digitsToggle.style.display=timerStyle(b)==='visual'?'flex':'none';
-  mode.append(digitsToggle);wrap.append(mode);
-  if(timerStyle(b)==='visual')wrap.append(timerFace(b));
-  const d=document.createElement('div');d.className=timerStyle(b)==='visual'?'timerDigits':'timer';d.id='td';d.dataset.timerDigits='1';
-  d.textContent=tf(b.timer.seconds);if(timerStyle(b)==='visual'&&!timerShowDigits(b))d.classList.add('hiddenDigits');wrap.append(d);
-  const set=document.createElement('div');set.className='timerrow editonly';
-  const mm=document.createElement('input');mm.type='number';mm.min='0';mm.value=Math.floor(b.timer.initial/60);mm.style.width='58px';
-  const ss=document.createElement('input');ss.type='number';ss.min='0';ss.max='59';ss.value=b.timer.initial%60;ss.style.width='58px';
-  const setBtn=document.createElement('button');setBtn.type='button';setBtn.className='btn';setBtn.textContent=boardText('Indstil','Set','Einstellen');
-  setBtn.onclick=()=>{const minutes=Math.max(0,+mm.value||0),seconds=Math.max(0,Math.min(59,+ss.value||0));setTimer(minutes*60+seconds);refreshOpenTimerSides()};
-  set.append(mm,document.createTextNode(':'),ss,setBtn);wrap.append(set);
+  if(timerStyle(b)==='visual')wrap.append(timerFace(b,true));
+  const d=document.createElement('div');d.className='timer ut-compact-timer-value';d.dataset.timerDigits='1';d.textContent=tf(b.timer.seconds);if(timerStyle(b)==='visual'&&!timerShowDigits(b))d.hidden=true;wrap.append(d);
  }
- const row=document.createElement('div');row.className='timerrow';
- const isRunning=utTimerMode(b)==='alarm'?!!b.timer.alarmRunning:!!b.timer.running;
- const start=document.createElement('button');start.className='btn primary';start.textContent=isRunning?boardText('Stop','Stop','Stopp'):utTimerMode(b)==='alarm'?boardText('Aktivér alarm','Set alarm','Alarm starten'):boardText('Start','Start','Start');
- if(isRunning&&utTimerMode(b)!=='alarm')start.textContent=boardText('Pause','Pause','Pause');
- start.onclick=()=>utToggleBoardTimer();row.append(start);
- if(utTimerMode(b)!=='alarm'){
-  const reset=document.createElement('button');reset.className='btn';reset.textContent=boardText('Nulstil','Reset','Zurücksetzen');reset.onclick=()=>utResetBoardTimer();row.append(reset);
- }
- const snd=document.createElement('button');snd.className='btn';snd.textContent=state.sound?boardText('🔔 Til','🔔 On','🔔 An'):boardText('🔕 Fra','🔕 Off','🔕 Aus');
- snd.onclick=()=>{state.sound=!state.sound;save();renderWidgets();refreshOpenTimerSides()};row.append(snd);wrap.append(row);
- return wrap;
+ const row=document.createElement('div');row.className='ut-compact-timer-actions';
+ const start=sideButton(isRunning?(isAlarm?boardText('Stop','Stop','Stopp'):boardText('Pause','Pause','Pause')):(isAlarm?boardText('Aktivér alarm','Set alarm','Alarm starten'):boardText('Start','Start','Start')),utToggleBoardTimer);start.dataset.timerAction='toggle';row.append(start);
+ if(!isAlarm){const reset=sideButton(boardText('Nulstil','Reset','Zurücksetzen'),utResetBoardTimer);reset.dataset.timerAction='reset';row.append(reset)}wrap.append(row);
+ const adjust=sideButton(boardText('✎ Ændr tid','✎ Change time','✎ Zeit ändern'),utOpenSlideshowTimerAdjust);adjust.classList.add('ut-compact-timer-adjust');wrap.append(adjust);return wrap;
 }
 function refreshOpenTimerSides(){for(const kind of Object.keys(withOverlays)){const root=withOverlays[kind];if(!root)continue;if(root.classList.contains("withLayout")&&root.querySelector(".withSide"))renderWithSide(kind);const open=kind==='pdf'?root.classList.contains('open'):kind==='youtube'?root.classList.contains('open'):root.style.display==='flex';if(open)renderSlideshowPointActions(kind)}}
 function tf(s){return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0")}let timerAlarmAudio=null;
@@ -4558,10 +4546,7 @@ function renderWithSide(kind){let root=withOverlays[kind];if(!root)return;let si
     if(isCurrent&&item.type!=='pause'){if(item.need){let n=document.createElement("div");n.className="need";n.textContent=boardText("🎒 Du skal bruge: ","🎒 You need: ","🎒 Du brauchst: ",b)+item.need;text.append(n)}let meta=document.createElement('div');meta.className='meta ut-side-agenda-meta';if(utItemModes(item).length||utAgendaHasVisibleStudentLink(item)){let q=document.createElement('span');q.className='ut-mode-chip ut-mode-sequence';q.textContent=utWorkSequenceText(item,b);if(q.textContent)meta.append(q)}if(item.utGroup?.kind==='saved'||item.utGroup?.kind==='seatmate'||item.utGroup?.kind==='table'){/* vises allerede i arbejdsforløbet */}else if(item.utGroup?.kind==='manual'){/* læreroplysning: vises ikke i slideshow/elevvisning */}else if(item.utGroup?.kind==='random'){/* læreroplysning: vises ikke i slideshow/elevvisning */}if(utAgendaTimerKind(item)!=='none'){let q=document.createElement('button');q.type='button';q.className='btn timebtn ut-time-chip';q.textContent=utAgendaTimerLabel(item,b);q.title=boardText('Klik for at justere tiden','Click to adjust time','Klicken, um die Zeit anzupassen',b);q.onclick=()=>utOpenAgendaTimeAdjust(item);meta.append(q)}for(const a of utItemAttachmentList(item)){let q=document.createElement('button');q.type='button';q.className='btn timebtn';q.textContent=utAttachmentIcon(a)+' '+utAttachmentName(a);q.onclick=()=>utOpenAttachment(a,item);meta.append(q)}if(utAgendaHasConcreteGroups(item)){const showGroups=document.createElement('button');showGroups.type='button';showGroups.className='btn timebtn';showGroups.textContent=boardText('👥 Vis inddeling','👥 Show groups','👥 Gruppen anzeigen',b);showGroups.onclick=()=>openAgendaItemGroups(item);meta.append(showGroups);if(item.utShowGroupDraw!==false){const drawGroup=document.createElement('button');drawGroup.type='button';drawGroup.className='btn timebtn';drawGroup.textContent=boardText('🎲 Træk gruppe / makkerpar','🎲 Draw group / pair','🎲 Gruppe / Paar ziehen',b);drawGroup.onclick=()=>utOpenAgendaGroupDraw(item);meta.append(drawGroup)}}if(item.utShowStudentDraw){const drawStudent=document.createElement('button');drawStudent.type='button';drawStudent.className='btn timebtn';drawStudent.textContent=boardText('🎯 Træk tilfældig elev','🎯 Pick random student','🎯 Zufällige Person ziehen',b);drawStudent.onclick=()=>openAgendaStudentDraw(item);meta.append(drawStudent)}if((utItemModes(item).some(v=>/Individuelt/i.test(v))||item.utGroup?.kind==='seatmate'||item.utGroup?.kind==='table')&&item.utGroupExtras?.outdoorEnabled&&(item.utGroupExtras.outdoorStudents||[]).length){const names=(item.utGroupExtras.outdoorStudents||[]).filter(n=>activeStudents().includes(n));if(names.length){const out=document.createElement('span');out.className='ut-mode-chip';out.textContent=boardText('🚪 Ude: ','🚪 Outside: ','🚪 Draußen: ',b)+names.join(' · ');meta.append(out)}}if(meta.children.length)text.append(meta)}
     r.append(text);let actions=document.createElement("div");actions.className="actions";if(item.status!=="open")actions.append(sideButton("↶",()=>{item.status="open";save();renderAgenda();renderWithSide(kind)}));else if(isCurrent){actions.append(sideButton("✓",()=>{utSetAgendaGroupStatus(i,"done");renderWithSide(kind)}));if(item.type!=='pause')actions.append(sideButton("↷",()=>{utSetAgendaGroupStatus(i,"skipped");renderWithSide(kind)}))}r.append(actions);r.style.cursor='pointer';r.onclick=e=>{if(i===cur()||!utAgendaCardCanNavigateTarget(e.target))return;utSetActiveAgendaItem(item.id);renderWithSide(kind)};box.append(r)});
  }else if(opt.id==="birthday"){box.append(birthdayBanner.cloneNode(true));box.querySelector('.x')?.remove()}
- else if(opt.widget?.type==="timer"&&utTimerMode(b)==="alarm"){box.append(timerUI())}
- else if(opt.widget?.type==="timer"){if(timerStyle(b)==="visual")box.append(timerFace(b,true));
- let d=document.createElement("div");d.className=timerStyle(b)==="visual"?"timerDigits":"timer";d.textContent=tf(b.timer.seconds);d.dataset.timerDigits="1";
- if(timerStyle(b)==="visual"&&!timerShowDigits(b))d.classList.add("hiddenDigits");box.append(d);let row=document.createElement("div");row.className="timerrow";row.append(sideButton(tick?"Pause":"Start",()=>{let btn=document.querySelector('#widgets #td')?.parentElement?.querySelector('.timerrow:not(.editonly) .btn');if(btn)btn.click();renderWithSide(kind)}),sideButton(boardText("Nulstil","Reset"),()=>{stopTimer();b.timer.seconds=b.timer.initial;b.timer.running=false;save();renderWidgets();renderWithSide(kind)}),sideButton(boardText("✎ Ændr tid","✎ Change time","✎ Zeit ändern",b),()=>utOpenSlideshowTimerAdjust()));box.append(row)}
+ else if(opt.widget?.type==="timer"){box.append(timerUI())}
  else if(opt.widget?.type==="notes"){let ta=document.createElement("div");ta.className="richedit notesrich";ta.contentEditable="true";ta.innerHTML=opt.widget.text||"";ta.oninput=()=>{opt.widget.text=cleanRich(ta.innerHTML);save()};box.append(ta)}
  else if(opt.widget?.type==="message"){let t=document.createElement("div");t.className="wtext richdisplay";t.innerHTML=opt.widget.text||"";box.append(t)}
  else if(opt.widget?.type==="youtube"){let id=youtubeId(opt.widget.url||"");if(id){let f=document.createElement("iframe");f.src="https://www.youtube-nocookie.com/embed/"+encodeURIComponent(id);f.style.cssText="width:100%;aspect-ratio:16/9;border:0";f.allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen";f.allowFullscreen=true;f.setAttribute("allowfullscreen","");box.append(f)}}
@@ -6027,6 +6012,17 @@ document.getElementById('utPilotStudentViewBtn')?.addEventListener('click',()=>{
 document.addEventListener('click',event=>{if(utElevkalenderMenu?.open&&!utElevkalenderMenu.contains(event.target))utElevkalenderMenu.open=false});
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&utElevkalenderMenu?.open){utElevkalenderMenu.open=false;utElevkalenderMenu.querySelector('summary')?.focus()}});
 </script>
+<style id="ut-unified-timer-style">
+#boardView .widget.ut-widget-timer:has(>.ut-compact-timer),.withSide .widget.ut-widget-timer:has(>.ut-compact-timer){background:#fff3c9!important;border:1px solid #efd87a!important;color:#29313a!important;border-radius:14px!important;padding:14px!important}
+#boardView #widgets .ut-widget-timer:has(>.ut-compact-timer) .whead h3,.withSide .ut-widget-timer:has(>.ut-compact-timer)>h3{font:800 clamp(21px,1.65vw,30px)/1.15 Arial,sans-serif!important;color:#29313a!important;margin:0!important}
+.ut-compact-timer{text-align:center;min-width:0;padding:5px 0 0}
+#boardView #widgets .ut-compact-timer .ut-compact-timer-value,.withSide .ut-compact-timer .ut-compact-timer-value{font-size:clamp(34px,2.7vw,46px);font-weight:800;line-height:1.15;margin:15px 0;color:#29313a;font-variant-numeric:tabular-nums}
+.ut-compact-timer-caption{font-size:clamp(14px,1.1vw,18px);color:#59491e;margin-top:8px;line-height:1.25}.ut-compact-timer-now{font-size:13px;color:#59491e;margin:6px 0 12px;font-variant-numeric:tabular-nums}
+.ut-compact-timer-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin:12px 0 6px}
+.ut-compact-timer .btn,#boardView.ut-designed-theme .ut-compact-timer .btn{font:inherit;font-size:clamp(14px,1.1vw,18px);padding:8px 12px;min-height:34px;background:#f7dfa0!important;border:1px solid #e7c868!important;color:#59491e!important;white-space:normal;border-radius:10px}
+.ut-compact-timer .btn:hover{background:#f2d486!important}.ut-compact-timer-adjust{margin:0 auto 2px;max-width:100%}.ut-compact-timer [hidden]{display:none!important}
+.ut-timer-settings{width:min(460px,calc(100vw - 32px));max-height:90vh;overflow:auto;padding:22px;border:1px solid #d5dbd5;border-radius:16px;background:#fffefa;color:#202621;box-shadow:0 12px 45px #0005;font:16px Arial,sans-serif}.ut-timer-settings::backdrop{background:#0007}.ut-timer-settings h2{margin:0 0 16px;font-size:23px}.ut-timer-settings form{display:grid;gap:12px}.ut-timer-field{display:grid;gap:5px;font-weight:650;min-width:0}.ut-timer-field input,.ut-timer-field select{width:100%;min-width:0;padding:9px;border:1px solid #cbd4cc;border-radius:8px;background:#fff;color:#202621}.ut-timer-duration{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ut-timer-quick{display:flex;gap:6px;flex-wrap:wrap}.ut-timer-check{display:flex;align-items:center;gap:9px}.ut-timer-check input{width:auto}.ut-timer-settings [hidden]{display:none!important}.ut-timer-settings-error:empty{display:none}.ut-timer-settings-error{color:#a12727}.ut-timer-settings .mactions{margin-top:5px}
+</style>
 </body></html>
 
 <style id="ut-v81-need-separation">
