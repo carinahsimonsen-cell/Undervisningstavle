@@ -72,6 +72,12 @@ function sharedMaterialBankLinks(){
 
 const similarClassName = str => String(str||'').normalize('NFKC').toLocaleLowerCase('da-DK').replace(/[^\p{L}\p{N}]/gu,'');
 const uidSafe = str => String(str||'').replace(/[^a-zA-Z0-9_-]/g,'-').slice(0,160);
+// Independent notices use the existing validated calendarEntries schema.
+// A reserved boardId identifies the notice group, type and optional end date.
+const noticeMeta = e => {const m=String(e?.boardId||'').match(/^notice-v1_(deadline|info|event)_(\d{4}-\d{2}-\d{2}|none)_([a-z0-9-]+)$/);return m?{type:m[1],end:m[2]==='none'?'':m[2],group:m[3]}:null};
+const calendarToday = () => {const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Copenhagen',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const part=k=>parts.find(p=>p.type===k).value;return `${part('year')}-${part('month')}-${part('day')}`};
+const daysUntil = (date,today) => Math.round((Date.parse(date+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000);
+const noticeTypes={deadline:'📌 Deadline',info:'📢 Information',event:'📅 Begivenhed'};
 function noteMessage(err) { return ({'auth/invalid-credential':'Ugyldig mail eller adgangskode.','auth/invalid-email':'Ugyldig mailadresse.','permission-denied':'Du har ikke læreradgang til at offentliggøre.','auth/too-many-requests':'For mange forsøg. Prøv senere.'})[err?.code] || err?.message || String(err) }
 
 function baseStyle(){if(document.getElementById('elevcal-teacher-style'))return; const css=document.createElement('style');css.id='elevcal-teacher-style';css.textContent=`
@@ -290,7 +296,7 @@ export async function openTeacherCalendar(){
 export async function studentCalendar(){
  const root=document.getElementById('studentApp');if(!root)return;
  const state={entries:[],classKey:'',subject:'',onlyHomework:false,month:'',classes:[],teacher:null,teacherVerified:false,teacherBusy:false};
- const now=new Date(),today=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+ let today=calendarToday();
  const qs=new URLSearchParams(location.search);const demo=qs.get('preview')==='1';const teacherPage=qs.get('laerer')==='1'&&!demo;const requested=qs.get('klasse')||'';
  const existingClass=(()=>{try{return localStorage.getItem('elevkalender.sidsteKlasse')||''}catch{return ''}})();
  function showError(msg){root.innerHTML=`<div class="notice">${esc(msg)}</div>`}
@@ -326,8 +332,20 @@ export async function studentCalendar(){
    });
  }
  function current(){return state.entries.filter(x=>x.classKey===state.classKey)}
+ function noticeCard(e,archived=false){
+  const n=noticeMeta(e);const remaining=n.end?daysUntil(n.end,today):null;
+  const countdown=n.type==='deadline'&&!archived&&remaining!==null?`<span class="ec-countdown ${remaining<=1?'urgent':remaining<=3?'soon':'relaxed'}">${remaining===0?'I dag':remaining===1?'I morgen':remaining+' dage tilbage'}</span>`:'';
+  const own=teacherPage&&state.teacherVerified&&state.teacher?.uid===e.ownerUid;
+  return `<article class="ec-important-card"><div class="ec-important-top"><span class="ec-important-type">${esc(noticeTypes[n.type])}</span>${countdown}</div><h3>${esc(e.subject)}</h3>${e.text?`<div class="bodytext">${esc(e.text)}</div>`:''}${n.end?`<div class="ec-important-date">${n.type==='deadline'?'Senest':n.type==='event'?'Dato':'Synligt til og med'} ${esc(formatDate(n.end))}</div>`:''}${own?`<div class="teacher-actions"><button type="button" data-notice-edit="${esc(e.id)}">✎ Rediger</button><button type="button" data-notice-delete="${esc(e.id)}" class="danger">Slet opslag</button></div>`:''}</article>`;
+ }
+ function noticeSection(){
+  const active=current().filter(e=>{const n=noticeMeta(e);return n&&e.date<=today&&(!n.end||n.end>=today)}).sort((a,b)=>{const x=noticeMeta(a),y=noticeMeta(b);return (x.type==='deadline'?0:1)-(y.type==='deadline'?0:1)||(x.end||'9999').localeCompare(y.end||'9999')||b.date.localeCompare(a.date)||a.subject.localeCompare(b.subject,'da')});
+  const archived=teacherPage&&state.teacherVerified?current().filter(e=>{const n=noticeMeta(e);return n&&n.end&&n.end<today&&e.ownerUid===state.teacher?.uid}).sort((a,b)=>noticeMeta(b).end.localeCompare(noticeMeta(a).end)):[];
+  return (active.length?`<section class="ec-important" aria-label="Vigtige opslag"><h2>📌 Vigtige opslag</h2><div class="ec-important-grid">${active.map(e=>noticeCard(e)).join('')}</div></section>`:'')+(archived.length?`<details class="ec-important-archive"><summary>Arkiverede opslag (${archived.length})</summary><div class="ec-important-grid">${archived.map(e=>noticeCard(e,true)).join('')}</div></details>`:'');
+ }
  function render(){
-  const published=current();
+  today=calendarToday();
+  const published=current().filter(e=>!noticeMeta(e));
   const subjects=[...new Set(published.map(e=>String(e.subject||'Fag').trim()))].sort((a,b)=>a.localeCompare(b,'da'));
   if(state.subject&&!subjects.includes(state.subject))state.subject='';
   const filtered=published.filter(e=>!state.subject||String(e.subject||'Fag').trim()===state.subject);
@@ -341,9 +359,12 @@ export async function studentCalendar(){
   const groups=group(all);
   const upcomingHomeworkCount=new Set(homeworks.filter(e=>e.dueDate>=today).map(e=>e.id||`${e.classKey}|${e.subject}|${e.date}|${e.dueDate}|${e.homework}`)).size;
   const homeworkHint=upcomingHomeworkCount?`<span class="homework-hint">Du har ${upcomingHomeworkCount} kommende ${upcomingHomeworkCount===1?'lektie':'lektier'}</span>`:'';
-  root.innerHTML=`${demo?'<div class="notice" style="margin:0 0 16px;background:#fff8e9;border-color:#e4d4ad">🧪 <strong>Prøvevisning</strong> – kun opslag gemt i denne browser. Dette er ikke offentliggjort til eleverne.</div>':''}<header><div><h1>Klassens kalender</h1><p>Undervisning · Materialer · Lektier</p></div>${teacherPage?`<div class="teacher-header">${state.teacherVerified?`<span class="teacher-ready">✓ Læreradministration</span><button type="button" id="teacherLogout">Log ud</button>`:`<button type="button" id="teacherLogin">🔐 Log ind som lærer</button>`}</div>`:'<span class="cal-icon">📅</span>'}</header><div class="filters"><label>Klasse<select id="classSelect">${classOptions}</select></label><label>Fag<select id="subjectSelect">${subjectOptions}</select></label><div class="tabs"><button id="tabAll" class="${state.onlyHomework?'':'active'}">Kalender</button><button id="tabHw" class="${state.onlyHomework?'active':''}">Kun lektier${homeworkHint}</button></div></div><div id="timeline">${groups.length?groups.map(([day,items])=>`<section class="day${state.onlyHomework&&day<today?' past-due':''}" data-day="${esc(day)}"><h2>${day===today?'<span style="display:inline-block;background:#d9ece0;color:#265942;padding:2px 9px;border-radius:8px;font-size:13px;margin-right:6px">I dag</span> ':''}${esc(formatDate(day))}</h2><div class="day-entries">${items.map(e=>card(e,e.kind==='due'?'due':'lesson')).join('')}</div></section>`).join(''):'<div class="notice">Ingen opslag i denne visning endnu.</div>'}</div><footer>Opslagene opdateres af klassens lærere. I »Kun lektier« vises lektier på datoen, de skal være lavet til.</footer>`;
+  root.innerHTML=`${demo?'<div class="notice" style="margin:0 0 16px;background:#fff8e9;border-color:#e4d4ad">🧪 <strong>Prøvevisning</strong> – kun opslag gemt i denne browser. Dette er ikke offentliggjort til eleverne.</div>':''}<header><div><h1>Klassens kalender</h1><p>Undervisning · Materialer · Lektier · Vigtige opslag</p></div>${teacherPage?`<div class="teacher-header">${state.teacherVerified?`<span class="teacher-ready">✓ Læreradministration</span><button type="button" id="teacherNotice" class="ec-new-notice">+ Opret opslag</button><button type="button" id="teacherLogout">Log ud</button>`:`<button type="button" id="teacherLogin">🔐 Log ind som lærer</button>`}</div>`:'<span class="cal-icon">📅</span>'}</header><div class="filters"><label>Klasse<select id="classSelect">${classOptions}</select></label><label>Fag<select id="subjectSelect">${subjectOptions}</select></label><div class="tabs"><button id="tabAll" class="${state.onlyHomework?'':'active'}">Kalender</button><button id="tabHw" class="${state.onlyHomework?'active':''}">Kun lektier${homeworkHint}</button></div></div>${noticeSection()}<div id="timeline">${groups.length?groups.map(([day,items])=>`<section class="day${state.onlyHomework&&day<today?' past-due':''}" data-day="${esc(day)}"><h2>${day===today?'<span style="display:inline-block;background:#d9ece0;color:#265942;padding:2px 9px;border-radius:8px;font-size:13px;margin-right:6px">I dag</span> ':''}${esc(formatDate(day))}</h2><div class="day-entries">${items.map(e=>card(e,e.kind==='due'?'due':'lesson')).join('')}</div></section>`).join(''):'<div class="notice">Ingen opslag i denne visning endnu.</div>'}</div><footer>Opslagene opdateres af klassens lærere. I »Kun lektier« vises lektier på datoen, de skal være lavet til.</footer>`;
   if(teacherPage){
     const login=$(root,'#teacherLogin');if(login)login.onclick=()=>teacherLogin();
+    const notice=$(root,'#teacherNotice');if(notice)notice.onclick=()=>teacherNoticeEdit();
+    for(const btn of root.querySelectorAll('[data-notice-edit]'))btn.onclick=()=>teacherNoticeEdit(state.entries.find(e=>e.id===btn.dataset.noticeEdit));
+    for(const btn of root.querySelectorAll('[data-notice-delete]'))btn.onclick=()=>teacherNoticeDelete(state.entries.find(e=>e.id===btn.dataset.noticeDelete));
     const logout=$(root,'#teacherLogout');if(logout)logout.onclick=async()=>{if(!teacherServices)return;await teacherServices.authSdk.signOut(teacherServices.auth);state.teacher=null;state.teacherVerified=false;render()};
     for(const btn of root.querySelectorAll('[data-edit]'))btn.onclick=()=>teacherEdit(state.entries.find(e=>e.id===btn.dataset.edit));
     for(const btn of root.querySelectorAll('[data-delete]'))btn.onclick=()=>teacherDelete(state.entries.find(e=>e.id===btn.dataset.delete));
@@ -383,6 +404,45 @@ export async function studentCalendar(){
         close();
       }catch(err){status.textContent='Login mislykkedes: '+noteMessage(err)}finally{button.disabled=false}
     };
+  }
+  function noticeGroup(entry){const n=noticeMeta(entry);return n?state.entries.filter(e=>e.ownerUid===entry.ownerUid&&noticeMeta(e)?.group===n.group):[]}
+  function updateClassChoices(preferred){const known=new Map();for(const e of state.entries){if(!known.has(e.classKey))known.set(e.classKey,label(e.className,e.date))}state.classes=[...known.entries()].sort((a,b)=>a[1].localeCompare(b[1],'da'));state.classKey=known.has(preferred)?preferred:known.has(state.classKey)?state.classKey:state.classes[0]?.[0]||'';}
+  function teacherNoticeEdit(entry){
+    if(!state.teacherVerified||!state.teacher||entry&&entry.ownerUid!==state.teacher.uid)return;
+    const n=noticeMeta(entry),siblings=noticeGroup(entry),uid=state.teacher.uid;
+    const date=entry?.date||calendarToday(),sy=yearOf(date);
+    const available=new Map();for(const e of state.entries){if(e.schoolYear===sy&&e.classKey&&e.className)available.set(e.classKey,e.className)}
+    const choices=[...available].sort((a,b)=>a[1].localeCompare(b[1],'da'));
+    const mine=new Set(state.entries.filter(e=>e.schoolYear===sy&&e.ownerUid===uid).map(e=>e.classKey));
+    const selected=new Set(entry?siblings.map(e=>e.classKey):available.has(state.classKey)?[state.classKey]:[]);
+    const {element,close}=teacherOverlay(entry?'Rediger vigtigt opslag':'Opret vigtigt opslag',`<p class="ec-muted">Opslaget vises i sin egen sektion øverst i Elevkalenderen fra offentliggørelsen. Det er ikke knyttet til en undervisningstavle.</p><form class="ec-admin-form" id="ec-notice-form"><div class="ec-section"><h3>Klasser · ${esc(sy)}</h3><div class="ec-actions"><button type="button" class="ec-secondary" id="ec-notice-all">Vælg alle mine klasser</button><button type="button" class="ec-secondary" id="ec-notice-none">Fravælg alle</button></div><div class="ec-notice-classes">${choices.map(([k,name])=>`<label class="ec-notice-class"><input type="checkbox" name="classes" value="${esc(k)}" ${selected.has(k)?'checked':''}> ${esc(name)}</label>`).join('')||'<p class="ec-muted">Ingen klasser er oprettet i dette skoleår endnu. Du kan tilføje en nedenfor.</p>'}</div><label>Tilføj en ny klasse (valgfrit)<input name="newClass" maxlength="100" placeholder="Fx 7.B"></label><p class="ec-muted">Brug en eksisterende klasse, hvis den allerede findes. Ved redigering gælder ændringerne alle valgte klasser.</p></div><label>Opslagstype<select name="kind"><option value="info">📢 Information</option><option value="deadline">📌 Deadline</option><option value="event">📅 Begivenhed</option></select></label><label>Overskrift<input name="heading" maxlength="100" required></label><label>Beskrivelse<textarea name="description" rows="4" maxlength="15000"></textarea></label><label><span id="ec-notice-date-label">Synligt til og med (valgfrit)</span><input name="end" type="date"></label><p class="ec-muted" id="ec-notice-hint"></p><p class="ec-admin-msg" role="status"></p><div class="ec-actions"><button type="submit" class="ec-primary">${entry?'Gem ændringer':'Offentliggør opslag'}</button><button type="button" class="ec-secondary" id="ec-notice-cancel">Annuller</button></div></form>`);
+    const form=element.querySelector('form'),status=element.querySelector('.ec-admin-msg');
+    form.elements.kind.value=n?.type||'deadline';form.elements.heading.value=entry?.subject||'';form.elements.description.value=entry?.text||'';form.elements.end.value=n?.end||'';
+    const boxes=()=>[...form.querySelectorAll('input[name=classes]')];
+    element.querySelector('#ec-notice-all').onclick=()=>boxes().forEach(b=>b.checked=mine.has(b.value));
+    element.querySelector('#ec-notice-none').onclick=()=>boxes().forEach(b=>b.checked=false);
+    element.querySelector('#ec-notice-cancel').onclick=close;
+    function updateKind(){const k=form.elements.kind.value;form.elements.end.required=k!=='info';element.querySelector('#ec-notice-date-label').textContent=k==='deadline'?'Deadline':k==='event'?'Dato for begivenheden':'Synligt til og med (valgfrit)';element.querySelector('#ec-notice-hint').textContent=k==='deadline'?'Eleverne ser automatisk antal dage tilbage. Opslaget arkiveres dagen efter fristen.':k==='event'?'Opslaget er synligt frem til og med datoen.':'Uden udløbsdato er opslaget synligt, indtil du sletter det.';}
+    form.elements.kind.onchange=updateKind;updateKind();
+    form.onsubmit=async ev=>{
+      ev.preventDefault();if(!state.teacherVerified||uid!==teacherServices?.auth.currentUser?.uid)return;
+      const button=form.querySelector('[type=submit]'),kind=form.elements.kind.value,end=form.elements.end.value,heading=form.elements.heading.value.trim(),description=form.elements.description.value.trim();
+      const chosen=new Map(boxes().filter(b=>b.checked).map(b=>[b.value,available.get(b.value)]));
+      const newName=form.elements.newClass.value.trim();if(newName){const existing=choices.find(([,v])=>similarClassName(v)===similarClassName(newName));if(existing)chosen.set(existing[0],existing[1]);else chosen.set(classKey(newName,date),newName)}
+      if(!chosen.size){status.textContent='Vælg mindst én klasse.';return}if(!heading||heading.length>100||description.length>15000){status.textContent='Angiv en gyldig overskrift og beskrivelse.';return}if(!Object.hasOwn(noticeTypes,kind)||kind!=='info'&&!dateString(end)||end&&(!dateString(end)||end<date)){status.textContent='Vælg en dato fra offentliggørelsesdagen eller senere.';return}if([...chosen].some(([k,v])=>k.length>150||!v||v.length>100)){status.textContent='Klassenavnet er for langt.';return}
+      if(chosen.size+siblings.length>450){status.textContent='Vælg færre klasser.';return}
+      const group=n?.group||crypto.randomUUID(),boardId=`notice-v1_${kind}_${end||'none'}_${group}`;
+      const {db,dbSdk}=teacherServices,batch=dbSdk.writeBatch(db),next=[];
+      for(const [key,name] of chosen){const prev=siblings.find(e=>e.classKey===key),id=prev?.id||'notice_'+crypto.randomUUID();const post={id,ownerUid:uid,classKey:key,className:name,schoolYear:sy,subject:heading,date,boardId,text:description,materials:[],homework:'',dueDate:'',selectedItemIds:[],slidesSuggested:true,published:true,updatedAt:dbSdk.serverTimestamp()};batch.set(dbSdk.doc(db,'calendarEntries',id),post);next.push(post)}
+      for(const old of siblings){if(!chosen.has(old.classKey))batch.delete(dbSdk.doc(db,'calendarEntries',old.id))}
+      button.disabled=true;status.textContent='Gemmer …';
+      try{await batch.commit();const oldIds=new Set(siblings.map(e=>e.id));state.entries=state.entries.filter(e=>!oldIds.has(e.id)).concat(next);updateClassChoices(chosen.has(state.classKey)?state.classKey:chosen.keys().next().value);close();render()}catch(err){status.textContent='Kunne ikke gemme opslaget: '+noteMessage(err)}finally{button.disabled=false}
+    };
+  }
+  async function teacherNoticeDelete(entry){
+    if(!entry||!state.teacherVerified||entry.ownerUid!==state.teacher?.uid||entry.ownerUid!==teacherServices?.auth.currentUser?.uid)return;
+    const group=noticeGroup(entry);if(!confirm(`Vil du slette »${entry.subject}« fra ${group.length===1?'klassen':'alle '+group.length+' valgte klasser'}? Handlingen kan ikke fortrydes.`))return;
+    try{const {db,dbSdk}=teacherServices,batch=dbSdk.writeBatch(db);for(const e of group)batch.delete(dbSdk.doc(db,'calendarEntries',e.id));await batch.commit();const ids=new Set(group.map(e=>e.id));state.entries=state.entries.filter(e=>!ids.has(e.id));updateClassChoices(state.classKey);render()}catch(err){alert('Kunne ikke slette opslaget: '+noteMessage(err))}
   }
   function teacherMaterialsEditor(container,items,name){
     let links=(items||[]).map(x=>({...x}));
@@ -438,6 +498,7 @@ export async function studentCalendar(){
     }catch(err){window.alert('Kunne ikke slette opslaget: '+noteMessage(err))}
   }
   render();
+  setInterval(()=>{if(calendarToday()!==today)render()},30000);
   if(teacherPage){
     try{await checkTeacher()}catch(err){console.warn('Lærergodkendelse kunne ikke hentes',err)}
   }
