@@ -2575,10 +2575,10 @@ function utAgendaTransferItem(item){
  let back=document.getElementById('utAgendaTransferBack');
  if(!back){
   back=document.createElement('div');back.id='utAgendaTransferBack';back.className='modalback';back.style.zIndex='10035';
-  back.innerHTML='<div class="modal" style="width:min(760px,95vw)"><h2 style="margin-bottom:8px">Kopiér eller flyt programpunkt</h2><div id="utAgendaTransferSource" class="sub" style="margin-bottom:14px"></div><div class="field"><label>Kopiér til én eller flere tavler</label><div style="display:flex;gap:8px;flex-wrap:wrap;margin:7px 0 9px"><button class="btn" type="button" id="utAgendaSelectFutureSame">✓ Vælg alle kommende med samme klasse og fag</button><button class="btn" type="button" id="utAgendaClearTargets">Ryd valg</button></div><div id="utAgendaTransferMulti" style="border:1px solid var(--line);border-radius:12px;max-height:300px;overflow:auto;padding:6px"></div><div id="utAgendaTransferCount" class="sub" style="margin-top:7px"></div></div><div class="field" style="margin-top:16px"><label for="utAgendaTransferTarget">Flyt til én tavle</label><select id="utAgendaTransferTarget"></select><div id="utAgendaTransferTargetInfo" class="sub" style="margin-top:6px"></div></div><div class="field" id="utAgendaTransferScopeWrap"><label>Hvad skal med?</label><label style="display:flex;align-items:center;gap:8px;font-weight:500;margin:6px 0"><input type="radio" name="utAgendaTransferScope" value="one" checked style="width:auto;min-height:auto"> Kun dette punkt</label><label id="utAgendaTransferBlockLabel" style="display:flex;align-items:center;gap:8px;font-weight:500;margin:6px 0"><input type="radio" name="utAgendaTransferScope" value="block" style="width:auto;min-height:auto"> Hele den sammenkoblede blok</label></div><div class="sub" style="margin-top:10px">Indhold, lærernote, materialer, tid og arbejdsform følger med. Kopier kan sendes til flere tavler på én gang. Punktet bliver ikke markeret som gennemført på de nye tavler, og eventuelle tilfældigt trukne grupper nulstilles.</div><div class="mactions"><button class="btn primary" type="button" id="utAgendaTransferCopy">⧉ Kopiér til valgte tavler</button><button class="btn" type="button" id="utAgendaTransferMove">⇢ Flyt</button><button class="btn" type="button" id="utAgendaTransferClose">Fortryd</button></div></div>';
+  back.innerHTML='<div class="modal" style="width:min(760px,95vw)"><h2 style="margin-bottom:8px">Kopiér eller flyt programpunkt</h2><div id="utAgendaTransferSource" class="sub" style="margin-bottom:14px"></div><div class="field"><label>Vælg tavle(r)</label><div style="display:flex;gap:8px;flex-wrap:wrap;margin:7px 0 9px"><button class="btn" type="button" id="utAgendaSelectFutureSame">✓ Vælg alle kommende med samme klasse og fag</button><button class="btn" type="button" id="utAgendaClearTargets">Ryd valg</button></div><div id="utAgendaTransferMulti" style="border:1px solid var(--line);border-radius:12px;max-height:300px;overflow:auto;padding:6px"></div><div id="utAgendaTransferCount" class="sub" style="margin-top:7px"></div></div><div class="field" id="utAgendaTransferScopeWrap"><label>Hvad skal med?</label><label style="display:flex;align-items:center;gap:8px;font-weight:500;margin:6px 0"><input type="radio" name="utAgendaTransferScope" value="one" checked style="width:auto;min-height:auto"> Kun dette punkt</label><label id="utAgendaTransferBlockLabel" style="display:flex;align-items:center;gap:8px;font-weight:500;margin:6px 0"><input type="radio" name="utAgendaTransferScope" value="block" style="width:auto;min-height:auto"> Hele den sammenkoblede blok</label></div><div class="sub" style="margin-top:10px">Indhold, lærernote, materialer, tid og arbejdsform følger med. Vælg én tavle for at flytte eller én eller flere for at kopiere. Punktet bliver ikke markeret som gennemført på de nye tavler, og eventuelle tilfældigt trukne grupper nulstilles.</div><div class="mactions"><button class="btn primary" type="button" id="utAgendaTransferCopy">⧉ Kopiér til valgte tavler</button><button class="btn" type="button" id="utAgendaTransferMove">⇢ Flyt</button><button class="btn" type="button" id="utAgendaTransferClose">Fortryd</button></div></div>';
   document.body.append(back);back.querySelector('#utAgendaTransferClose').onclick=()=>hide(back);back.onclick=e=>{if(e.target===back)hide(back)};
  }
- const select=back.querySelector('#utAgendaTransferTarget'),source=back.querySelector('#utAgendaTransferSource'),scopeWrap=back.querySelector('#utAgendaTransferScopeWrap'),blockLabel=back.querySelector('#utAgendaTransferBlockLabel'),info=back.querySelector('#utAgendaTransferTargetInfo'),multi=back.querySelector('#utAgendaTransferMulti'),countEl=back.querySelector('#utAgendaTransferCount'),copyBtn=back.querySelector('#utAgendaTransferCopy');
+ const source=back.querySelector('#utAgendaTransferSource'),scopeWrap=back.querySelector('#utAgendaTransferScopeWrap'),blockLabel=back.querySelector('#utAgendaTransferBlockLabel'),multi=back.querySelector('#utAgendaTransferMulti'),countEl=back.querySelector('#utAgendaTransferCount'),copyBtn=back.querySelector('#utAgendaTransferCopy'),moveBtn=back.querySelector('#utAgendaTransferMove');
  source.textContent='Fra '+utAgendaTargetTimeLabel(src)+' · “'+(item.title||'Uden titel')+'”';
  const selectedTargets=new Set();
  const sourceKey=String(src.date||'')+'|'+String(boardSlots(src)[0]??999).padStart(3,'0');
@@ -2598,20 +2598,10 @@ function utAgendaTransferItem(item){
   });
   updateCount();
  };
- const updateCount=()=>{const n=selectedTargets.size;countEl.textContent=n?n+' tavle'+(n===1?'':'r')+' valgt':'Ingen tavler valgt endnu';copyBtn.disabled=!n;copyBtn.textContent=n?'⧉ Kopiér til '+n+' tavle'+(n===1?'':'r'):'⧉ Kopiér til valgte tavler'};
+ const updateCount=()=>{const n=selectedTargets.size;countEl.textContent=n?n+' tavle'+(n===1?'':'r')+' valgt'+(n>1?' · Vælg kun én tavle for at flytte.':''):'Ingen tavler valgt endnu';copyBtn.disabled=!n;copyBtn.textContent=n?'⧉ Kopiér til '+n+' tavle'+(n===1?'':'r'):'⧉ Kopiér til valgte tavler';moveBtn.disabled=n!==1;moveBtn.textContent=n===1?'⇢ Flyt til valgt tavle':'⇢ Flyt';moveBtn.title=n===1?'Flyt til den markerede tavle':'Vælg præcis én tavle for at flytte'};
  back.querySelector('#utAgendaSelectFutureSame').onclick=()=>{targets.filter(b=>sameClassSubject(b)&&isUpcoming(b)).forEach(b=>selectedTargets.add(b.id));renderMulti()};
  back.querySelector('#utAgendaClearTargets').onclick=()=>{selectedTargets.clear();renderMulti()};
  renderMulti();
- select.replaceChildren();
- const today=iso(new Date());let insertedPast=false;
- targets.forEach(b=>{
-  const past=String(b.date||'')<today;
-  if(past&&!insertedPast){const divider=new Option('──────── Tidligere tavler ────────','');divider.disabled=true;select.add(divider);insertedPast=true}
-  const sameClass=src.classId&&b.classId===src.classId,sameSubject=String(src.subject||'').trim()&&String(b.subject||'').trim().toLocaleLowerCase('da-DK')===String(src.subject||'').trim().toLocaleLowerCase('da-DK');
-  const prefix=sameClass&&sameSubject?'★ ':sameClass?'• ':'';select.add(new Option(prefix+utAgendaTargetTimeLabel(b),b.id));
- });
- if(!select.value){const first=[...select.options].find(o=>!o.disabled&&o.value);if(first)select.value=first.value}
- const updateInfo=()=>{const b=state.boards.find(x=>x.id===select.value);if(!b){info.textContent='';return}const bits=[];if(src.classId&&b.classId===src.classId)bits.push('samme klasse');if(String(src.subject||'').trim()&&String(b.subject||'').trim().toLocaleLowerCase('da-DK')===String(src.subject||'').trim().toLocaleLowerCase('da-DK'))bits.push('samme fag');info.textContent=bits.length?'★ '+bits.join(' · '):''};select.onchange=updateInfo;updateInfo();
  scopeWrap.style.display=hasBlock?'block':'none';blockLabel.lastChild.textContent=' Hele den sammenkoblede blok ('+block.items.length+' punkter)';back.querySelector('input[name="utAgendaTransferScope"][value="one"]').checked=true;
  const selectedItems=()=>{const scope=hasBlock&&back.querySelector('input[name="utAgendaTransferScope"]:checked')?.value==='block'?'block':'one';return {scope,selected:scope==='block'?block.items:[item]}};
  const addClonesToBoard=(dest,scope,selected)=>{const clones=selected.map((it,i)=>utAgendaCloneForTransfer(it,scope==='block'&&i<selected.length-1));if(scope==='block'&&clones.length)delete clones[clones.length-1].utLinkedNext;dest.items=dest.items||[];dest.items.push(...clones);if(!(dest.tags||[]).length){const linkedCourse=clones.find(x=>String(x.utCourse||'').trim())?.utCourse;if(linkedCourse)dest.tags=[linkedCourse]}return clones.length};
@@ -2622,11 +2612,12 @@ function utAgendaTransferItem(item){
   save();hide(back);renderAgenda();
   if(boards)alert((selected.length===1?'Punktet':'De '+selected.length+' punkter')+' er kopieret til '+boards+' tavle'+(boards===1?'':'r')+'.');
  };
- back.querySelector('#utAgendaTransferMove').onclick=()=>{
-  const dest=state.boards.find(x=>x.id===select.value);if(!dest)return alert('Vælg først en tavle.');
+ moveBtn.onclick=()=>{
+  if(selectedTargets.size!==1)return alert('Vælg præcis én tavle at flytte til.');
+  const dest=state.boards.find(x=>x.id===[...selectedTargets][0]);if(!dest||dest.id===src.id)return alert('Den valgte tavle findes ikke længere.');
   const {scope,selected}=selectedItems();const count=addClonesToBoard(dest,scope,selected);
   const ids=new Set(selected.map(x=>x.id));src.items=src.items.filter(x=>!ids.has(x.id));const gw=src.widgets?.find(w=>w.type==='groups');if(gw)gw.utAgendaToken=null;
-  save();hide(back);renderAgenda();alert((count===1?'Punktet':count+' punkter')+' er flyttet til “'+dest.name+'”.');
+  save();hide(back);renderAgenda();alert((count===1?'Punktet':count+' punkter')+' er flyttet til '+utAgendaTargetTimeLabel(dest)+'.');
  };
  show(back);
 }
