@@ -433,10 +433,10 @@ export async function studentCalendar(){
       if(chosen.size+siblings.length>450){status.textContent='Vælg færre klasser.';return}
       const group=n?.group||crypto.randomUUID(),boardId=`notice-v1_${kind}_${end||'none'}_${group}`;
       const {db,dbSdk}=teacherServices,batch=dbSdk.writeBatch(db),next=[];
-      for(const [key,name] of chosen){const prev=siblings.find(e=>e.classKey===key),id=prev?.id||'notice_'+crypto.randomUUID();const post={id,ownerUid:uid,classKey:key,className:name,schoolYear:sy,subject:heading,date,boardId,text:description,materials:[],homework:'',dueDate:'',selectedItemIds:[],slidesSuggested:true,published:true,updatedAt:dbSdk.serverTimestamp()};batch.set(dbSdk.doc(db,'calendarEntries',id),post);next.push(post)}
+      for(const [key,name] of chosen){const prev=siblings.find(e=>e.classKey===key),id=prev?.id||uidSafe(uid+'_notice_'+crypto.randomUUID());const post={id,ownerUid:uid,classKey:key,className:name,schoolYear:sy,subject:heading,date,boardId,text:description,materials:[],homework:'',dueDate:'',homeworkMaterials:[],selectedItemIds:[],slidesSuggested:true,published:true,updatedAt:dbSdk.serverTimestamp()};batch.set(dbSdk.doc(db,'calendarEntries',id),post);next.push(post)}
       for(const old of siblings){if(!chosen.has(old.classKey))batch.delete(dbSdk.doc(db,'calendarEntries',old.id))}
       button.disabled=true;status.textContent='Gemmer …';
-      try{await batch.commit();const oldIds=new Set(siblings.map(e=>e.id));state.entries=state.entries.filter(e=>!oldIds.has(e.id)).concat(next);updateClassChoices(chosen.has(state.classKey)?state.classKey:chosen.keys().next().value);close();render()}catch(err){status.textContent='Kunne ikke gemme opslaget: '+noteMessage(err)}finally{button.disabled=false}
+      try{await batch.commit();const oldIds=new Set(siblings.map(e=>e.id));state.entries=state.entries.filter(e=>!oldIds.has(e.id)).concat(next);updateClassChoices(chosen.has(state.classKey)?state.classKey:chosen.keys().next().value);close();render()}catch(err){status.textContent=err?.code==='permission-denied'?'Firebase afviste opslaget. Din lærerkonto er godkendt, men databasens regler tillod ikke gemningen. Teksten er stadig her, så du kan prøve igen.': 'Kunne ikke gemme opslaget: '+noteMessage(err)}finally{button.disabled=false}
     };
   }
   async function teacherNoticeDelete(entry){
