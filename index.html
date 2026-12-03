@@ -2138,13 +2138,33 @@ function utAgendaLinkedFrom(items,rootIndex,targetIndex){if(rootIndex<0||targetI
 function utSetAgendaGroupStatus(index,status){const b=board();if(!b?.items?.[index])return;b.items[index].status=status;let i=index;while(i<b.items.length-1&&b.items[i]?.type!=='pause'&&b.items[i+1]?.type!=='pause'&&b.items[i]?.utLinkedNext){i++;if(b.items[i].status==='open')b.items[i].status=status==='done'?'skipped':status}const nextOpen=b.items.find(x=>x.status==='open');b.utActiveItemId=nextOpen?.id||'';save();renderAgenda()}
 function utReopenAgendaGroup(index){const b=board();if(!b?.items?.[index])return;b.items[index].status='open';let i=index;while(i<b.items.length-1&&b.items[i]?.type!=='pause'&&b.items[i+1]?.type!=='pause'&&b.items[i]?.utLinkedNext){i++;if(b.items[i].status==='skipped')b.items[i].status='open'}b.utActiveItemId=b.items[index].id;save();renderAgenda()}
 function ib(t,title,fn,cls=""){let x=document.createElement("button");x.className="icon "+cls;x.textContent=t;x.title=title;x.onclick=fn;return x}
+// Begge lagrede repræsentationer kan findes efter indlæsning fra JSON.
+function utStoredGroupConfigs(item){
+ return [...new Set([item?.utGroup,...(Array.isArray(item?.utGroups)?item.utGroups:[])].filter(x=>x&&typeof x==='object'))];
+}
+function utStoredGroupPhase(item,cfg){
+ const links=Array.isArray(item?.utGroups)?item.utGroups.filter(x=>x&&x.kind&&x.kind!=='none'):[];
+ const normalized=utItemGroupLinks(item);
+ const index=normalized.findIndex(x=>x.phaseIndex===cfg?.phaseIndex&&x.kind===cfg.kind);
+ if(index>=0&&links[index])return [...new Set([links[index],...(index===0&&item.utGroup?.kind===cfg.kind?[item.utGroup]:[])])];
+ return item?.utGroup?[item.utGroup]:[];
+}
+function utWriteGroupAdjustment(item,cfg,groups,pointOnly,reset=false){
+ const selected=utStoredGroupPhase(item,cfg);
+ const shared=cfg.kind==='saved'&&cfg.setId;
+ if(reset&&cfg.pointGroups?.length){for(const x of selected)delete x.pointGroups;return}
+ if(!reset&&pointOnly){for(const x of selected)x.pointGroups=groups.map(g=>[...g]);return}
+ for(const x of selected)delete x.pointGroups;
+ const targets=shared?(board()?.items||[]).flatMap(utStoredGroupConfigs).filter(x=>x.kind==='saved'&&x.setId===cfg.setId):selected;
+ for(const x of new Set([...selected,...targets])){if(reset)delete x.dayGroups;else x.dayGroups=groups.map(g=>[...g]);}
+}
 function utEffectiveDayGroups(item,cfg=item?.utGroup){
  if(!cfg)return null;
  if(Array.isArray(cfg.pointGroups)&&cfg.pointGroups.length)return cfg.pointGroups;
  if(Array.isArray(cfg.dayGroups)&&cfg.dayGroups.length)return cfg.dayGroups;
  if(cfg.kind==='saved'&&cfg.setId){
-  const matching=board()?.items?.find(x=>x?.utGroup?.kind==='saved'&&x.utGroup.setId===cfg.setId&&x.utGroup.dayGroups?.length);
-  return matching?.utGroup?.dayGroups||null;
+  const matching=(board()?.items||[]).flatMap(utStoredGroupConfigs).find(x=>x.kind==='saved'&&x.setId===cfg.setId&&x.dayGroups?.length);
+  return matching?.dayGroups||null;
  }
  return null;
 }
@@ -2251,7 +2271,15 @@ function utScheduleAgendaGroupFit(panel,grid){
 
 function openAgendaItemGroupsSingle(item,cfgOverride=null,showOriginal=false){
  const originalItem=item;
- if(cfgOverride)item={...item,utGroup:cfgOverride,utGroups:[cfgOverride]};
+ if(cfgOverride){
+  const stored=utStoredGroupPhase(originalItem,cfgOverride);
+  const actual=stored[0]||cfgOverride;
+  // Ældre tavler kan have tilpasningen i den primære kopi alene.
+  const effective={...actual,phaseIndex:cfgOverride.phaseIndex};
+  if(!effective.pointGroups?.length){const old=stored.find(x=>x.pointGroups?.length);if(old)effective.pointGroups=old.pointGroups;}
+  if(!effective.dayGroups?.length){const old=stored.find(x=>x.dayGroups?.length);if(old)effective.dayGroups=old.dayGroups;}
+  item={...item,utGroup:effective,utGroups:[effective]};
+ }
  if(!utAgendaHasConcreteGroups(item))return;
  const groups=utAgendaGroupsForItem(item,true);if(!groups.length)return alert('Der er ingen elever at vise i inddelingen.');const movedNames=utAbsenceMovedNames(item,item.utGroup);
  document.querySelector('.ut-group-overlay')?.remove();const overlay=document.createElement('div');overlay.className='ut-group-overlay';const panel=document.createElement('div');panel.className='ut-group-panel';
@@ -2261,17 +2289,10 @@ function openAgendaItemGroupsSingle(item,cfgOverride=null,showOriginal=false){
  if(combined.length){h.textContent=boardText('👥 Sammensatte grupper','👥 Combined groups','👥 Zusammengesetzte Gruppen');combined.forEach((d,displayIndex)=>{const card=document.createElement('div');card.className='ut-group-card';const title=document.createElement('h3');title.textContent=boardText('Sammensat gruppe ','Combined group ','Zusammengesetzte Gruppe ')+(displayIndex+1);if(extras.outdoorEnabled&&(extras.outdoorMeetings||[]).includes(d.meetingIndex)){const marker=document.createElement('span');marker.textContent=boardText(' 🚪 Ude',' 🚪 Outside',' 🚪 Draußen');marker.style.cssText='font-size:.75em;color:#20578b';title.append(marker)}card.append(title);const source=document.createElement('div');source.className='sub';source.style.cssText='font-weight:650;margin-bottom:7px';source.textContent=utDiscussionLabel(d,pairMode);card.append(source);d.students.forEach(n=>{const person=document.createElement('div');person.className='ut-group-person';person.textContent=n;card.append(person)});grid.append(card)})}
  else groups.forEach((g,i)=>{const card=document.createElement('div');card.className='ut-group-card';const title=document.createElement('h3');title.textContent=(pairMode?boardText('Par ','Pair '):boardText('Gruppe ','Group '))+(i+1);if(extras.outdoorEnabled&&(extras.outdoor||[]).includes(i)){const marker=document.createElement('span');marker.textContent=boardText(' 🚪 Ude',' 🚪 Outside');marker.style.cssText='font-size:.75em;color:#20578b';title.append(marker)}card.append(title);g.forEach(n=>{const person=document.createElement('div');person.className='ut-group-person';person.textContent=n;card.append(person)});grid.append(card)});grid.querySelectorAll('.ut-group-person').forEach(el=>{if(movedNames.has(el.textContent.trim()))el.classList.add('ut-absence-moved')});scroll.append(grid);panel.append(head,scroll);const activityTabs=panel.querySelector('.ut-group-activity-tabs');if(activityTabs)head.after(activityTabs);
  if(!document.body.classList.contains('viewing')){const bar=document.createElement('div');bar.className='ut-group-editbar';const hint=document.createElement('span');hint.className='sub';hint.textContent=item.utGroup.pointGroups?.length?'Denne inddeling gælder kun dette programpunkt. Den faste inddeling ændres ikke.':'Tilpasningen bruges på dagsordenspunkter med samme faste inddeling. Den faste gemte inddeling ændres ikke.';const edit=document.createElement('button');edit.className='btn primary';edit.textContent='✏️ Tilpas til denne time';edit.onclick=()=>{overlay.remove();openManualGroups({groups:[]},(newGroups,_names,pointOnly)=>{
- const dayGroups=newGroups.map(g=>[...g]);
- if(pointOnly){item.utGroup.pointGroups=dayGroups}
- else{
-  delete item.utGroup.pointGroups;
-  if(item.utGroup.kind==='saved'&&item.utGroup.setId){
-   board().items.forEach(x=>{if(x?.utGroup?.kind==='saved'&&x.utGroup.setId===item.utGroup.setId)x.utGroup.dayGroups=dayGroups.map(g=>[...g])});
-  }else item.utGroup.dayGroups=dayGroups;
- }
+ utWriteGroupAdjustment(originalItem,item.utGroup,newGroups,pointOnly);
  const gw=board()?.widgets?.find(w=>w.type==='groups');if(gw)gw.utAgendaToken=null;
- save();renderAgenda();renderWidgets();openAgendaItemGroups(item)
-},groups,null,{dayGroupItem:item})};bar.append(hint,edit);const hasSharedDay=!!utEffectiveDayGroups(item,item.utGroup)?.length;if(hasSharedDay){const reset=document.createElement('button');reset.className='btn';reset.textContent='↺ Nulstil dagens tilpasning';reset.onclick=()=>{if(item.utGroup.pointGroups?.length)delete item.utGroup.pointGroups;else if(item.utGroup.kind==='saved'&&item.utGroup.setId){board().items.forEach(x=>{if(x?.utGroup?.kind==='saved'&&x.utGroup.setId===item.utGroup.setId)delete x.utGroup.dayGroups})}else delete item.utGroup.dayGroups;const gw=board()?.widgets?.find(w=>w.type==='groups');if(gw)gw.utAgendaToken=null;save();overlay.remove();renderAgenda();renderWidgets();openAgendaItemGroups(item)};bar.append(reset)}panel.append(bar)}
+ save();renderAgenda();renderWidgets();openAgendaItemGroupsSingle(originalItem,utConcreteGroupLinks(originalItem).find(x=>x.phaseIndex===item.utGroup.phaseIndex)||null)
+},groups,null,{dayGroupItem:item})};bar.append(hint,edit);const hasSharedDay=!!utEffectiveDayGroups(item,item.utGroup)?.length;if(hasSharedDay){const reset=document.createElement('button');reset.className='btn';reset.textContent='↺ Nulstil dagens tilpasning';reset.onclick=()=>{utWriteGroupAdjustment(originalItem,item.utGroup,[],false,true);const gw=board()?.widgets?.find(w=>w.type==='groups');if(gw)gw.utAgendaToken=null;save();stopFit();overlay.remove();renderAgenda();renderWidgets();openAgendaItemGroupsSingle(originalItem,utConcreteGroupLinks(originalItem).find(x=>x.phaseIndex===item.utGroup.phaseIndex)||null)};bar.append(reset)}panel.append(bar)}
  overlay.append(panel);document.body.append(overlay);const stopFit=utScheduleAgendaGroupFit(panel,grid);close.onclick=()=>{stopFit();overlay.remove()};overlay.onclick=e=>{if(e.target===overlay){stopFit();overlay.remove()}};
 }
 
@@ -2555,9 +2576,10 @@ function utAgendaCloneForTransfer(item,keepLink){
  const cp=JSON.parse(JSON.stringify(item||{}));
  cp.id=uid();cp.status='open';
  if(Array.isArray(cp.attachments))cp.attachments=cp.attachments.map(a=>({...a,id:uid()}));
- if(cp.utGroup&&typeof cp.utGroup==='object'){
-  delete cp.utGroup.dayGroups;
-  if(cp.utGroup.kind==='random')delete cp.utGroup.groups;
+ for(const cfg of utStoredGroupConfigs(cp)){
+  delete cfg.dayGroups;
+  delete cfg.pointGroups;
+  if(cfg.kind==='random')delete cfg.groups;
  }
  if(cp.utGroupExtras&&typeof cp.utGroupExtras==='object')cp.utGroupExtras.registered=false;
  delete cp.utAgendaToken;
