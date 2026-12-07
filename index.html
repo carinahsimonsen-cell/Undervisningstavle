@@ -1411,16 +1411,31 @@ body #boardView > .top,body.viewing #boardView > .top{background:transparent!imp
 <script>
 const KEY="undervisningstavle.v07";
 const defaultTimes=[["1. lektion","08:00","08:45"],["2. lektion","08:45","09:30"],["3. lektion","09:50","10:35"],["4. lektion","10:35","11:20"],["5. lektion","11:50","12:35"],["6. lektion","12:35","13:20"],["7. lektion","13:30","14:15"]];
+let utLoadBlocked=false,utSaveWarning=false,utLastLoadedState=null;
 let state=load(), weekStart=monday(new Date()), currentId=null, pendingSlot=null, editingItem=null, editingWidget=null, dragItem=null, dragWidget=null;
 let copySourceId=null, copyWeekStart=monday(new Date()), copyTargets=new Set();
-function load(){try{let z=JSON.parse(localStorage.getItem(KEY))||{boards:[],times:defaultTimes,sound:true,classes:[]};z.classes=z.classes||[];z.boards=z.boards||[];z.boards.forEach(b=>{let slots=Array.isArray(b.slots)?b.slots:[b.slot];slots=[...new Set(slots.map(Number).filter(n=>Number.isInteger(n)&&n>=0))].sort((a,c)=>a-c);if(!slots.length)slots=[Number.isInteger(+b.slot)?+b.slot:0];b.slots=slots;b.slot=slots[0]});z.birthdayShown=z.birthdayShown||{};z.birthdayLastView=z.birthdayLastView||{};return z}catch(e){return{boards:[],times:defaultTimes,sound:true,classes:[],birthdayShown:{},birthdayLastView:{}}}}
+function utEmptyState(){return {boards:[],times:defaultTimes.map(t=>[...t]),sound:true,classes:[],birthdayShown:{},birthdayLastView:{}}}
+function utPlainObject(v){return !!v&&typeof v==='object'&&!Array.isArray(v)}
+function utValidMainState(z){
+ if(!utPlainObject(z)||!Array.isArray(z.boards)||!Array.isArray(z.classes)||!Array.isArray(z.times))return false;
+ if(!z.times.every(t=>Array.isArray(t)&&t.length>=3&&t.every(v=>typeof v==='string')))return false;
+ if(!z.classes.every(c=>utPlainObject(c)&&Array.isArray(c.students)&&c.students.every(n=>typeof n==='string'||utPlainObject(n))))return false;
+ return z.boards.every(b=>utPlainObject(b)&&typeof b.id==='string'&&typeof b.date==='string'&&Array.isArray(b.items)&&b.items.every(x=>utPlainObject(x)&&typeof x.id==='string')&&Array.isArray(b.widgets)&&b.widgets.every(utPlainObject));
+}
+function utStorageWarning(message){console.error(message);if(!utSaveWarning){utSaveWarning=true;alert(message)}}
+function load(){try{
+ const raw=localStorage.getItem(KEY);if(raw===null){utLoadBlocked=false;return utLastLoadedState=utEmptyState()}
+ const z=JSON.parse(raw);if(!utValidMainState(z))throw new Error('Ugyldige tavledata');
+ z.boards.forEach(b=>{let slots=Array.isArray(b.slots)?b.slots:[b.slot];slots=[...new Set(slots.map(Number).filter(n=>Number.isInteger(n)&&n>=0))].sort((a,c)=>a-c);if(!slots.length)slots=[Number.isInteger(+b.slot)?+b.slot:0];b.slots=slots;b.slot=slots[0]});z.birthdayShown=z.birthdayShown||{};z.birthdayLastView=z.birthdayLastView||{};utLoadBlocked=false;return utLastLoadedState=z;
+ }catch(e){utLoadBlocked=true;utStorageWarning('Undervisningstavlens lokale data kunne ikke indlæses. De er ikke slettet. Gemning er blokeret for at beskytte dem. Brug Sikkerhedskopi til at eksportere de eksisterende data eller indlæse en gyldig backup.');return utLastLoadedState||utEmptyState()}}
+
 function utTagNorm(v){return String(v||"").trim().toLocaleLowerCase("da-DK")}
 function utCourseNameById(id){if(!id)return "";try{const a=JSON.parse(localStorage.getItem("undervisningstavle.forloeb.v1")||"[]");const c=Array.isArray(a)?a.find(x=>x&&x.id===id):null;return String(c?.name||"").trim()}catch(e){return ""}}
 function utEnsureBoardTagMeta(b){if(!b)return;if(!Array.isArray(b.utManualTags)){const current=[...(Array.isArray(b.tags)?b.tags:[])],courseKeys=new Set(utBoardItemCourseTags(b).map(utTagNorm));b.utManualTags=current.filter(t=>!courseKeys.has(utTagNorm(t)));b.utAutoCourseTags=current.filter(t=>courseKeys.has(utTagNorm(t)))}if(!Array.isArray(b.utAutoCourseTags))b.utAutoCourseTags=[]}
 function utBoardItemCourseTags(b){const found=new Map();for(const x of b?.items||[]){if(!x||x.type==='pause')continue;let name=String(x.utCourse||'').trim();if(!name&&x.utCourseId)name=utCourseNameById(x.utCourseId);const k=utTagNorm(name);if(k&&!found.has(k))found.set(k,name)}return [...found.values()]}
 function utSyncBoardCourseTags(b){if(!b)return;utEnsureBoardTagMeta(b);b.utAutoCourseTags=utBoardItemCourseTags(b);const merged=new Map();for(const t of [...b.utManualTags,...b.utAutoCourseTags]){const name=String(t||'').trim(),k=utTagNorm(name);if(k&&!merged.has(k))merged.set(k,name)}b.tags=[...merged.values()].slice(0,20)}
 function utSyncAllBoardCourseTags(){for(const b of state?.boards||[])utSyncBoardCourseTags(b)}
-function save(){utSyncAllBoardCourseTags();localStorage.setItem(KEY,JSON.stringify(state));let el=document.getElementById("saveIndicator");if(el&&!document.body.classList.contains("viewing")){clearTimeout(window.__saved);clearTimeout(window.__saveHide);el.textContent="Gemmer…";el.classList.add("saveflash","ut-save-visible");window.__saved=setTimeout(()=>{el.textContent="✓ Gemt";el.classList.remove("saveflash");window.__saveHide=setTimeout(()=>{el.classList.remove("ut-save-visible");el.textContent=""},1400)},300)}}
+function save(){try{if(utLoadBlocked)throw new Error('Gemning blokeret efter indlæsningsfejl');utSyncAllBoardCourseTags();localStorage.setItem(KEY,JSON.stringify(state));utLastLoadedState=state;utSaveWarning=false}catch(e){clearTimeout(window.__saved);clearTimeout(window.__saveHide);const el=document.getElementById('saveIndicator');if(el){el.textContent='⚠ Ikke gemt';el.classList.add('ut-save-visible');el.classList.remove('saveflash')}utStorageWarning('Ændringen kunne ikke gemmes. De sidst gemte tavledata er bevaret. Luk ikke siden, før du har sikret dine ændringer. Kontrollér lagerpladsen eller gendan en gyldig backup ved indlæsningsfejl.');throw e}let el=document.getElementById("saveIndicator");if(el&&!document.body.classList.contains("viewing")){clearTimeout(window.__saved);clearTimeout(window.__saveHide);el.textContent="Gemmer…";el.classList.add("saveflash","ut-save-visible");window.__saved=setTimeout(()=>{el.textContent="✓ Gemt";el.classList.remove("saveflash");window.__saveHide=setTimeout(()=>{el.classList.remove("ut-save-visible");el.textContent=""},1400)},300)}}
 function monday(d){let x=new Date(d);x.setHours(12,0,0,0);let n=x.getDay()||7;x.setDate(x.getDate()-n+1);return x}
 function iso(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 function isoWeekNumber(d){const day=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));day.setUTCDate(day.getUTCDate()+4-(day.getUTCDay()||7));const yearStart=new Date(Date.UTC(day.getUTCFullYear(),0,1));return Math.ceil((((day-yearStart)/86400000)+1)/7)}
@@ -1755,7 +1770,7 @@ function utDiscussionLabel(d,isPairs=true,b=board()){
 }
 // Indstillingerne hører til dagsordenspunktet, ikke den gemte masterinddeling.
 function utAgendaSettings(item){if(!item)return null;item.utGroupExtras=item.utGroupExtras||{outdoorEnabled:false,meetingEnabled:false,outdoor:[],outdoorMeetings:[],outdoorStudents:[],meetings:[],registered:false};if(!Array.isArray(item.utGroupExtras.outdoorMeetings))item.utGroupExtras.outdoorMeetings=[];if(!Array.isArray(item.utGroupExtras.outdoorStudents))item.utGroupExtras.outdoorStudents=[];item.utGroupExtras.meetings=utNormalizeMeetings(item.utGroupExtras.meetings);return item.utGroupExtras}
-function utAgendaGroupCount(item){const cfg=item?.utGroup||{};const day=utEffectiveDayGroups(item,cfg);if(day?.length)return day.filter(g=>g.length).length;if(cfg.kind==='saved'){const set=groupSetsForClass().find(x=>x.id===cfg.setId);if(!set)return 0;const active=new Set(activeStudents());return set.groups.filter(g=>g.some(n=>active.has(n))).length}if(cfg.kind==='random')return cfg.groups?.length||(cfg.mode==='count'?Math.max(1,Math.min(activeStudents().length,+cfg.count||+cfg.size||1)):utRandomTargetSizes(activeStudents().length,Math.max(2,+cfg.size||2)).length);if(cfg.kind==='manual'){if((cfg.groups||[]).some(g=>g.length))return (cfg.groups||[]).filter(g=>g.length).length;if(cfg.sourceItemId){const src=board()?.items?.find(x=>x.id===cfg.sourceItemId);if(src&&src!==item)return utAgendaGroupCount(src)}return 0}return 0}
+function utAgendaGroupCount(item,seen=new Set()){if(!item||seen.has(item.id||item))return 0;seen.add(item.id||item);const cfg=item?.utGroup||{};const day=utEffectiveDayGroups(item,cfg);if(day?.length)return day.filter(g=>g.length).length;if(cfg.kind==='saved'){const set=groupSetsForClass().find(x=>x.id===cfg.setId);if(!set)return 0;const active=new Set(activeStudents());return set.groups.filter(g=>g.some(n=>active.has(n))).length}if(cfg.kind==='random')return cfg.groups?.length||(cfg.mode==='count'?Math.max(1,Math.min(activeStudents().length,+cfg.count||+cfg.size||1)):utRandomTargetSizes(activeStudents().length,Math.max(2,+cfg.size||2)).length);if(cfg.kind==='manual'){if((cfg.groups||[]).some(g=>g.length))return (cfg.groups||[]).filter(g=>g.length).length;if(cfg.sourceItemId){const src=board()?.items?.find(x=>x.id===cfg.sourceItemId);if(src&&src!==item)return utAgendaGroupCount(src,seen)}return 0}return 0}
 function utAgendaApplyExtras(w,item){const cfg=utAgendaSettings(item);w.utOutdoor=cfg?.outdoorEnabled?[...(cfg.outdoor||[])]:[];w.utOutdoorMeetings=cfg?.outdoorEnabled?[...(cfg.outdoorMeetings||[])]:[];w.utMeetings=cfg?.meetingEnabled?utNormalizeMeetings(cfg.meetings).map(m=>({members:[...m.members],dir:m.dir})):[]}
 function utAgendaCaptureExtras(w){const item=utAgendaActiveItem();if(!item||!utAgendaHasConcreteGroups(item))return;const cfg=utAgendaSettings(item);if(cfg.outdoorEnabled){cfg.outdoor=[...(w.utOutdoor||[])];cfg.outdoorMeetings=[...(w.utOutdoorMeetings||[])];}if(cfg.meetingEnabled)cfg.meetings=utNormalizeMeetings(w.utMeetings).map(m=>({members:[...m.members],dir:m.dir}));}
 
@@ -2168,12 +2183,13 @@ function utEffectiveDayGroups(item,cfg=item?.utGroup){
  }
  return null;
 }
-function utAgendaGroupsForItem(item,freezeRandom=true){
+function utAgendaGroupsForItem(item,freezeRandom=true,seen=new Set()){
+ if(!item||seen.has(item.id||item))return [];seen.add(item.id||item);
  const cfg=item?.utGroup||{},active=activeStudents(),activeSet=new Set(active);let groups=[];
  const effectiveDay=utEffectiveDayGroups(item,cfg);
  if(effectiveDay?.length)groups=effectiveDay.map(g=>[...g]);
  else if(cfg.kind==='saved'){const set=groupSetsForClass().find(x=>x.id===cfg.setId);groups=(set?.groups||[]).map(g=>[...g])}
- else if(cfg.kind==='manual'){if((cfg.groups||[]).some(g=>g.length))groups=(cfg.groups||[]).map(g=>[...g]);else if(cfg.sourceItemId){const source=board()?.items?.find(x=>x.id===cfg.sourceItemId);if(source&&source!==item){groups=utAgendaGroupsForItem(source,freezeRandom).map(g=>[...g]);if(groups.length&&freezeRandom){cfg.groups=groups.map(g=>[...g]);save()}}}}
+ else if(cfg.kind==='manual'){if((cfg.groups||[]).some(g=>g.length))groups=(cfg.groups||[]).map(g=>[...g]);else if(cfg.sourceItemId){const source=board()?.items?.find(x=>x.id===cfg.sourceItemId);if(!source||source===item)return [];groups=utAgendaGroupsForItem(source,freezeRandom,seen).map(g=>[...g]);if(!groups.length)return [];if(freezeRandom){cfg.groups=groups.map(g=>[...g]);save()}}}
  else if(cfg.kind==='random'){
   if(cfg.groups?.length)groups=cfg.groups.map(g=>[...g]);
   else {const mode=cfg.mode||'size',number=mode==='count'?Math.max(1,+cfg.count||+cfg.size||1):Math.max(2,+cfg.size||2);groups=utGenerateConstrainedRandomGroups(active,number,cfg.rules||{},mode);if(!groups){if(freezeRandom)alert(mode==='count'?'Det er ikke muligt at lave præcis '+number+' grupper med de valgte regler. Prøv et andet antal grupper eller ændr reglerne.':'Det er ikke muligt at lave en gyldig tilfældig inddeling med de valgte regler. Prøv at ændre gruppestørrelsen eller reglerne.');return []}if(freezeRandom){cfg.groups=groups.map(g=>[...g]);save()}}
@@ -2572,22 +2588,59 @@ function utAgendaTransferTargets(src){
   for(let i=0;i<ka.length;i++){if(ka[i]<kb[i])return-1;if(ka[i]>kb[i])return 1}return String(a.name||'').localeCompare(String(b.name||''),'da');
  });
 }
-function utAgendaCloneForTransfer(item,keepLink){
- const cp=JSON.parse(JSON.stringify(item||{}));
- cp.id=uid();cp.status='open';
- if(Array.isArray(cp.attachments))cp.attachments=cp.attachments.map(a=>({...a,id:uid()}));
- for(const cfg of utStoredGroupConfigs(cp)){
-  delete cfg.dayGroups;
-  delete cfg.pointGroups;
-  if(cfg.kind==='random')delete cfg.groups;
+function utResetItemRuntime(item,resetStatus=true){
+ if(!item||typeof item!=='object')return;
+ if(resetStatus)item.status='open';
+ for(const cfg of utStoredGroupConfigs(item)){delete cfg.dayGroups;delete cfg.pointGroups;if(cfg.kind==='random')delete cfg.groups;}
+ if(item.utGroupExtras&&typeof item.utGroupExtras==='object')item.utGroupExtras.registered=false;
+ for(const key of ['utAgendaToken','utDrawn','utStudentDraw','drawnGroups','drawnGroupIds','randomDrawn','studentDrawn','studentDrawHistory'])delete item[key];
+ if(item.extras&&typeof item.extras==='object')for(const key of ['drawnGroups','drawnGroupIds','randomDrawn'])delete item.extras[key];
+}
+function utResetCrossClassGroups(item){
+ item.utGroup={kind:'none'};item.utGroups=[];item.utGroupExtras={outdoorEnabled:false,meetingEnabled:false,outdoor:[],outdoorMeetings:[],outdoorStudents:[],meetings:[],registered:false};item.utShowGroupDraw=false;item.utStudentDrawExcluded=[];
+}
+function utDetachGroupReference(cfg,sourceBoard,seen=new Set()){
+ const ref=cfg.sourceItemId;delete cfg.sourceItemId;delete cfg.sourceItemTitle;
+ if((cfg.groups||[]).some(g=>Array.isArray(g)&&g.length))return;
+ const source=sourceBoard?.items?.find(x=>x.id===ref);const src=source?.utGroup;
+ if(!src||seen.has(ref)||!['saved','random','manual'].includes(src.kind)){cfg.kind='none';return;}
+ seen.add(ref);const phase=cfg.phaseIndex;const inherited=JSON.parse(JSON.stringify(src));
+ delete inherited.dayGroups;delete inherited.pointGroups;if(inherited.kind==='random')delete inherited.groups;
+ if(inherited.sourceItemId)utDetachGroupReference(inherited,sourceBoard,seen);
+ for(const k of Object.keys(cfg))delete cfg[k];Object.assign(cfg,inherited);if(phase!==undefined)cfg.phaseIndex=phase;
+}
+function utRemapGroupReferences(item,idMap,sourceBoard){
+ for(const cfg of utStoredGroupConfigs(item))if(cfg.sourceItemId){
+  if(idMap.has(cfg.sourceItemId))cfg.sourceItemId=idMap.get(cfg.sourceItemId);
+  else utDetachGroupReference(cfg,sourceBoard);
  }
- if(cp.utGroupExtras&&typeof cp.utGroupExtras==='object')cp.utGroupExtras.registered=false;
- delete cp.utAgendaToken;
- delete cp.utDrawn;
- delete cp.utStudentDraw;
+}
+function utAgendaCloneForTransfer(item,keepLink,sourceBoard=null,targetBoard=null){
+ const cp=JSON.parse(JSON.stringify(item||{}));cp.id=uid();
+ if(Array.isArray(cp.attachments))cp.attachments=cp.attachments.map(a=>({...a,id:uid()}));
+ utResetItemRuntime(cp);
+ if(sourceBoard&&targetBoard&&String(sourceBoard.classId||'')!==String(targetBoard.classId||''))utResetCrossClassGroups(cp);
  if(!keepLink)delete cp.utLinkedNext;
  return cp;
 }
+function utCloneItemBatch(items,sourceBoard,targetBoard,linked=false){
+ const clones=items.map((it,i)=>utAgendaCloneForTransfer(it,linked&&i<items.length-1,sourceBoard,targetBoard));
+ const ids=new Map(items.map((it,i)=>[it.id,clones[i].id]));
+ for(const clone of clones)utRemapGroupReferences(clone,ids,sourceBoard);
+ return clones;
+}
+function utResetCopiedBoardRuntime(cp,resetStatus=true){
+ cp.excluded=[];delete cp.utActiveItemId;delete cp.utAgendaTimerItemId;delete cp.utAgendaTimerSignature;
+ for(const item of cp.items||[])utResetItemRuntime(item,resetStatus);
+ if(cp.timer){cp.timer.running=false;cp.timer.endsAt=null;cp.timer.alarmRunning=false;cp.timer.alarmEndAt=null;cp.timer.seconds=cp.timer.initial??cp.timer.seconds??600;}
+ cp.widgets=(cp.widgets||[]).filter(w=>!(w.type==='timer'&&w.utAutoAgendaTimer));
+ for(const w of cp.widgets){
+  if(w.type==='groups'){const agendaDerived=!!w.utAgendaToken||!!w.utAgendaItemId;delete w.utAgendaToken;delete w.utAgendaItemId;w.groupDrawn=[];w.groupCurrent=null;delete w.groupFingerprint;w.utMeetings=[];w.utOutdoor=[];w.utOutdoorMeetings=[];if(agendaDerived||!w.loadedSetId){w.groups=[];w.groupRoster=[];}else{const set=groupSetsForClass(cp.classId).find(x=>x.id===w.loadedSetId);w.groups=(set?.groups||[]).map(g=>[...g]);w.groupRoster=w.groups.map(g=>[...g]);}}
+  if(w.type==='picker'){w.picked=[];w.current='';}
+ }
+ return cp;
+}
+
 function utAgendaTransferItem(item){
  const src=board();if(!src||!item)return;
  const sourceIndex=src.items?.findIndex(x=>x.id===item.id)??-1;if(sourceIndex<0)return;
@@ -2626,7 +2679,7 @@ function utAgendaTransferItem(item){
  renderMulti();
  scopeWrap.style.display=hasBlock?'block':'none';blockLabel.lastChild.textContent=' Hele den sammenkoblede blok ('+block.items.length+' punkter)';back.querySelector('input[name="utAgendaTransferScope"][value="one"]').checked=true;
  const selectedItems=()=>{const scope=hasBlock&&back.querySelector('input[name="utAgendaTransferScope"]:checked')?.value==='block'?'block':'one';return {scope,selected:scope==='block'?block.items:[item]}};
- const addClonesToBoard=(dest,scope,selected)=>{const clones=selected.map((it,i)=>utAgendaCloneForTransfer(it,scope==='block'&&i<selected.length-1));if(scope==='block'&&clones.length)delete clones[clones.length-1].utLinkedNext;dest.items=dest.items||[];dest.items.push(...clones);if(!(dest.tags||[]).length){const linkedCourse=clones.find(x=>String(x.utCourse||'').trim())?.utCourse;if(linkedCourse)dest.tags=[linkedCourse]}return clones.length};
+ const addClonesToBoard=(dest,scope,selected)=>{const clones=utCloneItemBatch(selected,src,dest,scope==='block');if(scope==='block'&&clones.length)delete clones[clones.length-1].utLinkedNext;dest.items=dest.items||[];dest.items.push(...clones);if(!(dest.tags||[]).length){const linkedCourse=clones.find(x=>String(x.utCourse||'').trim())?.utCourse;if(linkedCourse)dest.tags=[linkedCourse]}return clones.length};
  copyBtn.onclick=()=>{
   if(!selectedTargets.size)return alert('Vælg mindst én tavle at kopiere til.');
   const {scope,selected}=selectedItems();let boards=0,total=0;
@@ -2638,7 +2691,7 @@ function utAgendaTransferItem(item){
   if(selectedTargets.size!==1)return alert('Vælg præcis én tavle at flytte til.');
   const dest=state.boards.find(x=>x.id===[...selectedTargets][0]);if(!dest||dest.id===src.id)return alert('Den valgte tavle findes ikke længere.');
   const {scope,selected}=selectedItems();const count=addClonesToBoard(dest,scope,selected);
-  const ids=new Set(selected.map(x=>x.id));src.items=src.items.filter(x=>!ids.has(x.id));const gw=src.widgets?.find(w=>w.type==='groups');if(gw)gw.utAgendaToken=null;
+  const ids=new Set(selected.map(x=>x.id));for(const remaining of src.items.filter(x=>!ids.has(x.id)))for(const cfg of utStoredGroupConfigs(remaining))if(ids.has(cfg.sourceItemId))utDetachGroupReference(cfg,src);src.items=src.items.filter(x=>!ids.has(x.id));const gw=src.widgets?.find(w=>w.type==='groups');if(gw)gw.utAgendaToken=null;
   save();hide(back);renderAgenda();alert((count===1?'Punktet':count+' punkter')+' er flyttet til '+utAgendaTargetTimeLabel(dest)+'.');
  };
  show(back);
@@ -2660,13 +2713,12 @@ function utReuseBoardLabel(b){
  const shortDate=new Date(String(b.date||'')+'T12:00:00').toLocaleDateString('da-DK',{weekday:'short',day:'numeric',month:'short'});
  return shortDate+(start&&end?' · '+start+'–'+end:'')+' · '+(b.name||'Tavle');
 }
-function utAgendaCloneForReuse(item,sourceBoard,targetBoard){
- const cp=utAgendaCloneForTransfer(item,false);
- if(sourceBoard?.classId&&targetBoard?.classId&&sourceBoard.classId!==targetBoard.classId){
-  cp.utGroup={kind:'none'};cp.utGroupExtras={outdoorEnabled:false,meetingEnabled:false,outdoor:[],outdoorMeetings:[],outdoorStudents:[],meetings:[],registered:false};cp.utShowGroupDraw=false;cp.utStudentDrawExcluded=[];
- }
- return cp;
+function utAgendaCloneForReuse(item,sourceBoard,targetBoard){return utCloneItemBatch([item],sourceBoard,targetBoard)[0]}
+function utCloneReuseEntries(entries,targetBoard){
+ const grouped=new Map();for(const e of entries){if(!grouped.has(e.sourceBoard.id))grouped.set(e.sourceBoard.id,[]);grouped.get(e.sourceBoard.id).push(e)}
+ const result=new Map();for(const batch of grouped.values()){const clones=utCloneItemBatch(batch.map(e=>e.item),batch[0].sourceBoard,targetBoard);batch.forEach((e,i)=>result.set(e,clones[i]));}return entries.map(e=>result.get(e));
 }
+
 function utOpenReuseAgenda(){
  const curB=board(),boards=utReusePreviousBoards();if(!curB)return;if(!boards.length){alert('Der er endnu ingen tidligere tavler med programpunkter at genbruge.');return}
  let back=document.getElementById('utReuseAgendaBack');
@@ -2700,7 +2752,7 @@ function utOpenReuseAgenda(){
   if(!count){const empty=document.createElement('div');empty.className='sub';empty.style.padding='14px';empty.textContent='Ingen programpunkter matcher.';results.append(empty)}updateChosen();
  };
  select.onchange=render;search.oninput=render;
- copyBtn.onclick=()=>{const entries=[...selected.values()];if(!entries.length)return;const clones=entries.map(({sourceBoard,item})=>utAgendaCloneForReuse(item,sourceBoard,curB));curB.items=curB.items||[];curB.items.push(...clones);if(!(curB.tags||[]).length){const linkedCourse=clones.find(x=>String(x.utCourse||'').trim())?.utCourse;if(linkedCourse)curB.tags=[linkedCourse]}save();hide(back);renderAgenda();alert((clones.length===1?'Punktet er':'De '+clones.length+' punkter er')+' genbrugt på denne tavle.')};
+ copyBtn.onclick=()=>{const entries=[...selected.values()];if(!entries.length)return;const clones=utCloneReuseEntries(entries,curB);curB.items=curB.items||[];curB.items.push(...clones);if(!(curB.tags||[]).length){const linkedCourse=clones.find(x=>String(x.utCourse||'').trim())?.utCourse;if(linkedCourse)curB.tags=[linkedCourse]}save();hide(back);renderAgenda();alert((clones.length===1?'Punktet er':'De '+clones.length+' punkter er')+' genbrugt på denne tavle.')};
  render();show(back);setTimeout(()=>search.focus(),0);
 }
 document.getElementById('utReuseAgendaBtn')?.addEventListener('click',utOpenReuseAgenda);
@@ -2942,23 +2994,24 @@ document.addEventListener('fullscreenchange',()=>{utScheduleAgendaTimerPosition(
 // påvirker kun skærmopdateringen og ikke varigheden.
 let tick=null,utClockLastSavedSecond=null;
 function stopTimer(){if(tick){clearInterval(tick);tick=null}utClockLastSavedSecond=null}
+function utSaveTimerRuntime(){try{save();return true}catch(e){return false}}
 function utTimerMode(b){return b?.timer?.mode==='alarm'?'alarm':'timer'}
 function utTimerRefreshTime(){
  const b=board();if(!b?.timer)return;
  if(utTimerMode(b)==='alarm'){
   const now=new Date();document.querySelectorAll('[data-alarm-clock-now]').forEach(el=>el.textContent=now.toLocaleTimeString('da-DK',{hour:'2-digit',minute:'2-digit',second:'2-digit'}));
   if(b.timer.alarmRunning&&Number.isFinite(+b.timer.alarmEndAt)&&Date.now()>=+b.timer.alarmEndAt){
-   stopTimer();b.timer.alarmRunning=false;b.timer.alarmEndAt=null;save();alarm();renderWidgets();refreshOpenTimerSides();
+   stopTimer();b.timer.alarmRunning=false;b.timer.alarmEndAt=null;utSaveTimerRuntime();alarm();renderWidgets();refreshOpenTimerSides();
   }
   return;
  }
  if(!b.timer.running||!Number.isFinite(+b.timer.endsAt))return;
  const remaining=Math.max(0,Math.ceil((+b.timer.endsAt-Date.now())/1000));
- if(remaining!==b.timer.seconds){b.timer.seconds=remaining;updateTimerDisplays();if(remaining!==utClockLastSavedSecond){utClockLastSavedSecond=remaining;save()}}
- if(remaining===0){stopTimer();b.timer.running=false;b.timer.endsAt=null;save();alarm();renderWidgets();refreshOpenTimerSides()}
+ if(remaining!==b.timer.seconds){b.timer.seconds=remaining;updateTimerDisplays();if(remaining!==utClockLastSavedSecond){utClockLastSavedSecond=remaining;utSaveTimerRuntime()}}
+ if(remaining===0){stopTimer();b.timer.running=false;b.timer.endsAt=null;utSaveTimerRuntime();alarm();renderWidgets();refreshOpenTimerSides()}
 }
 function utStartTimerLoop(){stopTimer();utClockLastSavedSecond=null;tick=setInterval(utTimerRefreshTime,250);utTimerRefreshTime()}
-function utPauseBoardClock(){const b=board();if(!b?.timer)return;utTimerRefreshTime();stopTimer();if(utTimerMode(b)==='alarm'){b.timer.alarmRunning=false;b.timer.alarmEndAt=null}else{b.timer.running=false;b.timer.endsAt=null}save();renderWidgets();refreshOpenTimerSides()}
+function utPauseBoardClock(){const b=board();if(!b?.timer)return;utTimerRefreshTime();stopTimer();if(utTimerMode(b)==='alarm'){b.timer.alarmRunning=false;b.timer.alarmEndAt=null}else{b.timer.running=false;b.timer.endsAt=null}utSaveTimerRuntime();renderWidgets();refreshOpenTimerSides()}
 function utStartBoardClock(){
  const b=board();if(!b?.timer)return;
  if(utTimerMode(b)==='alarm'){
@@ -2971,7 +3024,7 @@ function utStartBoardClock(){
   if((+b.timer.seconds||0)<=0)return;
   b.timer.endsAt=Date.now()+Math.max(1,+b.timer.seconds)*1000;b.timer.running=true;b.timer.alarmRunning=false;b.timer.alarmEndAt=null;
  }
- save();utStartTimerLoop();renderWidgets();refreshOpenTimerSides();
+ utSaveTimerRuntime();utStartTimerLoop();renderWidgets();refreshOpenTimerSides();
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)utTimerRefreshTime()});
 setInterval(()=>{if(!tick&&document.querySelector('[data-alarm-clock-now]'))utTimerRefreshTime()},1000);
@@ -2994,7 +3047,7 @@ function timerFace(b,small=false){
 }
 function setTimer(s){let b=board();if(!b.widgets.some(w=>w.type==="timer"))b.widgets.push({id:uid(),type:"timer",title:"⏱ Timer",text:""});utStopClockForReset();b.timer={...b.timer,seconds:s,initial:s,running:false,endsAt:null,mode:"timer"};save();renderWidgets()}
 function utToggleBoardTimer(){const b=board();if(!b)return;(tick||(utTimerMode(b)==='alarm'?b.timer.alarmRunning:b.timer.running))?utPauseBoardClock():utStartBoardClock()}
-function utResetBoardTimer(){let b=board();if(!b)return;utStopClockForReset();b.timer.seconds=b.timer.initial;save();renderWidgets();refreshOpenTimerSides()}
+function utResetBoardTimer(){let b=board();if(!b)return;utStopClockForReset();b.timer.seconds=b.timer.initial;utSaveTimerRuntime();renderWidgets();refreshOpenTimerSides()}
 function utSetAgendaMinutes(item,newMinutes){
  let b=board();if(!b||!item||item.type==='pause')return;
  const oldSeconds=utAgendaSecondsFromMinutes(item.mins),requestedSeconds=utAgendaSecondsFromMinutes(newMinutes);
@@ -3966,7 +4019,7 @@ function openCopyPicker(id){copySourceId=id;let src=state.boards.find(x=>x.id===
 function renderCopyGrid(){copyGrid.style.setProperty("--copy-rows",String(state.times.length+1));let end=new Date(copyWeekStart);end.setDate(end.getDate()+4);copyWeekTitle.textContent=fmtDate(copyWeekStart)+" – "+fmtDate(end);copyGrid.innerHTML="";let corner=document.createElement("div");corner.className="copycell copyhead";copyGrid.append(corner);const names=["Mandag","Tirsdag","Onsdag","Torsdag","Fredag"];for(let d=0;d<5;d++){let date=new Date(copyWeekStart);date.setDate(date.getDate()+d);let h=document.createElement("div");h.className="copycell copyhead";h.innerHTML=names[d]+"<small>"+fmtDate(date)+"</small>";copyGrid.append(h)}state.times.forEach((t,ri)=>{let tc=document.createElement("div");tc.className="copycell copytime";tc.innerHTML="<strong>"+t[0]+"</strong>"+((t[1]||t[2])?"<br>"+(t[1]||"")+"–"+(t[2]||""):"");copyGrid.append(tc);for(let d=0;d<5;d++){let date=new Date(copyWeekStart);date.setDate(date.getDate()+d);let ds=iso(date),key=ds+"|"+ri,cell=document.createElement("div");cell.className="copycell";let existing=boardAt(ds,ri),btn=document.createElement("button");btn.type="button";btn.className="copychoice";if(existing){btn.textContent=existing.id===copySourceId?"Kilde":existing.name;btn.classList.add(existing.id===copySourceId?"source":"occupied");btn.disabled=true}else{btn.textContent=copyTargets.has(key)?"✓ Valgt":"Vælg";if(copyTargets.has(key))btn.classList.add("selected");btn.onclick=()=>{copyTargets.has(key)?copyTargets.delete(key):copyTargets.add(key);renderCopyGrid()}}cell.append(btn);copyGrid.append(cell)}});confirmPlace.disabled=!copyTargets.size;confirmPlace.textContent="Kopiér til "+copyTargets.size+" lektion"+(copyTargets.size===1?"":"er")}
 copyPrevWeek.onclick=()=>{copyWeekStart.setDate(copyWeekStart.getDate()-7);renderCopyGrid()};copyNextWeek.onclick=()=>{copyWeekStart.setDate(copyWeekStart.getDate()+7);renderCopyGrid()};copyThisWeek.onclick=()=>{copyWeekStart=monday(new Date());renderCopyGrid()};
 copyBoard.onclick=()=>openCopyPicker(currentId);
-confirmPlace.onclick=()=>{let src=state.boards.find(x=>x.id===copySourceId);if(!src||!copyTargets.size)return;let made=0;for(let key of copyTargets){let [date,slotText]=key.split("|"),slot=+slotText;if(boardAt(date,slot))continue;let cp=JSON.parse(JSON.stringify(src));cp.id=uid();cp.date=date;cp.slot=slot;cp.slots=[slot];cp.name=src.name;cp.teacherNote="";cp.birthdayDismissed=false;delete cp.birthdayDismissedSignature;if(resetStatus.checked)(cp.items||[]).forEach(x=>x.status="open");if(cp.timer){cp.timer.running=false;cp.timer.seconds=cp.timer.initial||cp.timer.seconds||600}state.boards.push(cp);made++}save();hide(placeBack);copyTargets.clear();renderSchedule();if(currentId&&boardView&&!boardView.classList.contains("hidden"))renderBoard();if(made)alert("Tavlen er kopieret til "+made+" lektion"+(made===1?".":"er."))}
+confirmPlace.onclick=()=>{let src=state.boards.find(x=>x.id===copySourceId);if(!src||!copyTargets.size)return;let made=0;for(let key of copyTargets){let [date,slotText]=key.split("|"),slot=+slotText;if(boardAt(date,slot))continue;let cp=JSON.parse(JSON.stringify(src));cp.id=uid();cp.date=date;cp.slot=slot;cp.slots=[slot];cp.name=src.name;cp.teacherNote="";cp.birthdayDismissed=false;delete cp.birthdayDismissedSignature;utResetCopiedBoardRuntime(cp,resetStatus.checked);state.boards.push(cp);made++}save();hide(placeBack);copyTargets.clear();renderSchedule();if(currentId&&boardView&&!boardView.classList.contains("hidden"))renderBoard();if(made)alert("Tavlen er kopieret til "+made+" lektion"+(made===1?".":"er."))}
 let pendingDeleteBoardId=null;
 function askDeleteBoard(id){let b=state.boards.find(x=>x.id===id);if(!b)return;pendingDeleteBoardId=id;deleteBoardText.textContent='Er du sikker på, at du vil slette "'+b.name+'"? Det kan ikke fortrydes.';show(deleteBoardBack)}
 cancelDeleteBoard.onclick=()=>{pendingDeleteBoardId=null;hide(deleteBoardBack)};
@@ -5092,15 +5145,21 @@ const tagInput=document.getElementById('tagPickerInput');if(tagInput){const labe
       return entries;
     }finally{db.close()}
   }
-  async function restoreStoredFiles(entries){
-    const db=await openFileDatabase();
+  async function restoreStoredFiles(entries,applyLocal){
+    const decoded=entries.map(entry=>({key:entry.key,value:decodeStoredValue(entry.value)}));
+    const db=await openFileDatabase();let tx,done,undo=null;
     try{
-      const tx=db.transaction(FILE_STORE,'readwrite'),store=tx.objectStore(FILE_STORE),done=transactionDone(tx);
-      store.clear();
-      for(const entry of entries||[])store.put(decodeStoredValue(entry.value),entry.key);
-      await done;
+      tx=db.transaction(FILE_STORE,'readwrite');const store=tx.objectStore(FILE_STORE);done=transactionDone(tx);done.catch(()=>{});
+      store.clear();for(const entry of decoded)store.put(entry.value,entry.key);
+      // All file operations are queued in one transaction. If localStorage fails, abort before commit.
+      undo=applyLocal();await done;
+    }catch(err){
+      if(tx){try{tx.abort()}catch(e){}if(done)await done.catch(()=>{});}
+      if(undo)try{undo()}catch(rollback){throw new Error('Importen fejlede, og lokal tilbagerulning kunne ikke gennemføres: '+rollback.message)}
+      throw err;
     }finally{db.close()}
   }
+
   function exportLocalStorage(){
     const out={};
     for(let i=0;i<localStorage.length;i++){
@@ -5110,11 +5169,22 @@ const tagInput=document.getElementById('tagPickerInput');if(tagInput){const labe
     return out;
   }
   function replaceLocalStorage(data){
-    const remove=[];
-    for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);if(key&&key.startsWith(STORAGE_PREFIX))remove.push(key)}
-    remove.forEach(key=>localStorage.removeItem(key));
-    Object.entries(data||{}).forEach(([key,value])=>{if(key.startsWith(STORAGE_PREFIX))localStorage.setItem(key,String(value))});
+    const before=exportLocalStorage(),changed=[];
+    const undo=()=>{
+      // First free space taken by newly created keys, then restore changed existing keys.
+      for(const key of changed)if(!Object.hasOwn(before,key))localStorage.removeItem(key);
+      const restore=changed.filter(key=>Object.hasOwn(before,key)&&localStorage.getItem(key)!==before[key]);
+      restore.sort((a,b)=>(before[a].length-(localStorage.getItem(a)||'').length)-(before[b].length-(localStorage.getItem(b)||'').length));
+      for(const key of restore)localStorage.setItem(key,before[key]);
+    };
+    try{
+      // Never delete existing data merely to make room for an import.
+      for(const [key,value] of Object.entries(data)){if(!key.startsWith(STORAGE_PREFIX)||before[key]===value)continue;localStorage.setItem(key,value);changed.push(key);}
+      for(const key of Object.keys(before)){if(!Object.hasOwn(data,key)){localStorage.removeItem(key);changed.push(key);}}
+      return undo;
+    }catch(err){try{undo()}catch(rollback){throw new Error('Tilbagerulning mislykkedes: '+rollback.message)}throw err;}
   }
+
   function backupSummary(backup){
     let main={boards:[],classes:[]},courses=[];
     try{main=JSON.parse(backup.localStorage?.['undervisningstavle.v07']||'{}')||{}}catch(e){}
@@ -5122,13 +5192,26 @@ const tagInput=document.getElementById('tagPickerInput');if(tagInput){const labe
     return {boards:Array.isArray(main.boards)?main.boards.length:0,classes:Array.isArray(main.classes)?main.classes.length:0,courses:Array.isArray(courses)?courses.length:0,files:Array.isArray(backup.files)?backup.files.length:0};
   }
   function validBackup(data){
-    return data&&data.format===BACKUP_FORMAT&&Number(data.version)>=1&&data.localStorage&&typeof data.localStorage==='object'&&Array.isArray(data.files);
+    try{
+      if(!utPlainObject(data)||data.format!==BACKUP_FORMAT||data.version!==BACKUP_VERSION||!utPlainObject(data.localStorage)||!Array.isArray(data.files))return false;
+      if(!Object.hasOwn(data.localStorage,KEY)||!utValidMainState(JSON.parse(data.localStorage[KEY])))return false;
+      for(const [key,value] of Object.entries(data.localStorage)){
+        if(!key.startsWith(STORAGE_PREFIX)||typeof value!=='string')return false;
+        const parsed=JSON.parse(value);if(key==='undervisningstavle.forloeb.v1'&&(!Array.isArray(parsed)||!parsed.every(utPlainObject)))return false;
+      }
+      const keys=new Set();for(const entry of data.files){
+        if(!utPlainObject(entry)||typeof entry.key!=='string'||!entry.key||keys.has(entry.key)||!utPlainObject(entry.value))return false;
+        keys.add(entry.key);const v=entry.value;
+        if(v.__utType==='File'||v.__utType==='Blob'){if(typeof v.data!=='string'||(v.data.length%4!==0||!/^[A-Za-z0-9+/]*={0,2}$/.test(v.data)))return false;}
+        else if(v.__utType!=='JSON'||!Object.hasOwn(v,'value'))return false;
+      }return true;
+    }catch(e){return false}
   }
 
   exportBtn.onclick=async()=>{
     exportBtn.disabled=true;exportStatus.textContent='Samler tavler og materialefiler…';
     try{
-      const local=exportLocalStorage(),files=await exportStoredFiles();
+      const local=exportLocalStorage(),files=await exportStoredFiles();if(!utLoadBlocked)local[KEY]=JSON.stringify(state);
       const backup={format:BACKUP_FORMAT,version:BACKUP_VERSION,createdAt:new Date().toISOString(),app:'Undervisningstavle',localStorage:local,files};
       const json=JSON.stringify(backup),blob=new Blob([json],{type:'application/json'}),summary=backupSummary(backup);
       downloadBlob(blob,`Undervisningstavle_backup_${localStamp()}.utbackup`);
@@ -5157,8 +5240,8 @@ const tagInput=document.getElementById('tagPickerInput');if(tagInput){const labe
     if(!ok)return;
     importBtn.disabled=true;chooseBtn.disabled=true;exportBtn.disabled=true;importStatus.textContent='Importerer data og materialefiler…';
     try{
-      await restoreStoredFiles(pendingBackup.files);
-      replaceLocalStorage(pendingBackup.localStorage);
+      if(!validBackup(pendingBackup))throw new Error('Ugyldig sikkerhedskopi');
+      await restoreStoredFiles(pendingBackup.files,()=>replaceLocalStorage(pendingBackup.localStorage));
       importStatus.textContent='✓ Import færdig. Tavlen genindlæses…';
       setTimeout(()=>location.reload(),350);
     }catch(err){console.error(err);importStatus.textContent='Importen kunne ikke gennemføres.';alert('Importen kunne ikke gennemføres fuldt ud. Genindlæs siden og kontrollér dine data. Brug din backupfil til at prøve igen.');importBtn.disabled=false;chooseBtn.disabled=false;exportBtn.disabled=false}
@@ -5286,14 +5369,7 @@ const tagInput=document.getElementById('tagPickerInput');if(tagInput){const labe
   }
   function close(){back.style.display='none';selectedWeeks.clear()}
 
-  function cleanItemRuntime(item){
-    if(!item||typeof item!=='object')return;
-    item.status='open';
-    delete item.drawnGroups;delete item.drawnGroupIds;delete item.randomDrawn;delete item.studentDrawn;delete item.studentDrawHistory;
-    if(item.extras&&typeof item.extras==='object'){
-      delete item.extras.drawnGroups;delete item.extras.drawnGroupIds;delete item.extras.randomDrawn;
-    }
-  }
+
   function makeCopy(src,targetDate,mode){
     const slots=boardSlots(src).slice();
     if(mode==='structure'){
@@ -5308,8 +5384,7 @@ const tagInput=document.getElementById('tagPickerInput');if(tagInput){const labe
     const cp=JSON.parse(JSON.stringify(src));
     cp.id=uid();cp.date=targetDate;cp.slot=slots[0];cp.slots=slots;cp.excluded=[];cp.teacherNote='';cp.birthdayDismissed=false;
     delete cp.birthdayDismissedSignature;
-    (cp.items||[]).forEach(cleanItemRuntime);
-    if(cp.timer){cp.timer.running=false;cp.timer.seconds=cp.timer.initial||cp.timer.seconds||600}
+    utResetCopiedBoardRuntime(cp,true);
     return cp;
   }
   function conflictingBoards(date,slots){
