@@ -2629,8 +2629,91 @@ function utRemapGroupReferences(item,idMap,sourceBoard){
   else utDetachGroupReference(cfg,sourceBoard);
  }
 }
+// Proveniens for nye kopier; gamle tavlekopier har allerede samme punkt-ID.
+function utAgendaCopyFamily(item){return String(item?.utCopyFamily||item?.id||'')}
+function utFutureFamilies(item){return [...new Set([utAgendaCopyFamily(item),item?.id,...(Array.isArray(item?.utCopyAliases)?item.utCopyAliases:[])].filter(x=>typeof x==='string'&&x))]}
+function utFutureBoardKey(b){return String(b?.date||'')+'|'+String(boardSlots(b)[0]??999).padStart(3,'0')}
+function utFutureBoardEligible(b,src,today=iso(new Date()),now=new Date()){
+ if(!b?.date||b.id===src?.id||b.date<today||utFutureBoardKey(b)<=utFutureBoardKey(src))return false;
+ // Også tidligere afviklede lektioner på dags dato er historik.
+ if(b.date===today&&iso(now)===today){const start=String(state.times?.[boardSlots(b)[0]]?.[1]||'');const time=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');if(/^\d{2}:\d{2}$/.test(start)&&start<=time)return false}
+ return true;
+}
+function utFutureTitle(item){return String(item?.title||'').trim().replace(/\s+/g,' ').toLocaleLowerCase('da-DK')}
+function utFutureCanonical(value){if(Array.isArray(value))return value.map(utFutureCanonical);if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().filter(k=>value[k]!==undefined).map(k=>[k,utFutureCanonical(value[k])]));return value}
+function utFutureEqual(a,b){return JSON.stringify(utFutureCanonical(a))===JSON.stringify(utFutureCanonical(b))}
+function utFutureCopy(v){return JSON.parse(JSON.stringify(v))}
+function utFutureAttachmentKey(a){const v={...a};for(const k of Object.keys(v))if(k==='id'||k.startsWith('utCourse')||k.startsWith('utResource'))delete v[k];return JSON.stringify(utFutureCanonical(v))}
+function utFutureFields(item){return {title:String(item?.title||''),desc:String(item?.desc||''),need:String(item?.need||''),timer:{mins:item?.mins?+item.mins:null,utAlarmTime:item?.utAlarmTime||''},work:{modes:utItemModes(item),utWorkModeRelation:utWorkModeRelation(item)},thumbnail:item?.thumbnail||null,attachments:utItemAttachmentList(item)}}
+function utFutureFieldChanges(before,after){const a=utFutureFields(before),b=utFutureFields(after);return Object.keys(a).filter(k=>k==='attachments'?!utFutureEqual(a[k].map(utFutureAttachmentKey),b[k].map(utFutureAttachmentKey)):!utFutureEqual(a[k],b[k]))}
+function utFutureHasGroupConfig(item){return utStoredGroupConfigs(item).some(g=>g.kind&&g.kind!=='none')}
+function utFuturePlan(before,after,target){
+ const old=utFutureFields(before),next=utFutureFields(after),cur=utFutureFields(target),patch={},applied=[],skipped=[];
+ const labels={title:'Overskrift',desc:'Beskrivelse',need:'Du skal bruge',timer:'Tid / alarm',work:'Arbejdsform',thumbnail:'Miniaturebillede',attachments:'Materialer'};
+ for(const field of utFutureFieldChanges(before,after)){
+  const label=labels[field];
+  if(field==='attachments'){
+   const oldKeys=new Set(old.attachments.map(utFutureAttachmentKey)),newKeys=new Set(next.attachments.map(utFutureAttachmentKey));
+   const removed=old.attachments.filter(a=>!newKeys.has(utFutureAttachmentKey(a))),added=next.attachments.filter(a=>!oldKeys.has(utFutureAttachmentKey(a)));
+   let list=cur.attachments.map(a=>({...a})),changed=false,conflict=false;const handled=new Set();
+   const resource=a=>String(a?.fileId||a?.url||'');
+   const clean=(a,id=uid())=>{const copy={...a,id};for(const k of Object.keys(copy))if(k.startsWith('utCourse')||k.startsWith('utResource'))delete copy[k];return copy};
+   // En omdøbning eller ændring af et startdias er en ændring, ikke en ny fil.
+   for(const a of removed){const k=utFutureAttachmentKey(a),idx=list.findIndex(x=>utFutureAttachmentKey(x)===k);let replacement=added.find(x=>!handled.has(x)&&a.id&&x.id===a.id);if(!replacement&&resource(a)){const matches=added.filter(x=>!handled.has(x)&&resource(x)===resource(a));if(matches.length===1&&removed.filter(x=>resource(x)===resource(a)).length===1)replacement=matches[0]}
+    if(replacement){handled.add(replacement);const already=list.some(x=>utFutureAttachmentKey(x)===utFutureAttachmentKey(replacement));if(idx>=0){if(already)list.splice(idx,1);else list[idx]=clean(replacement,list[idx].id||uid());changed=true}else if(!already)conflict=true;continue}
+    if(idx>=0){list.splice(idx,1);changed=true}else conflict=true;
+   }
+   for(const a of added){if(handled.has(a)||list.some(x=>utFutureAttachmentKey(x)===utFutureAttachmentKey(a)))continue;list.push(clean(a));changed=true}
+   // Kun ens, uændrede materialelister kan få en ny rækkefølge.
+   if(!removed.length&&!added.length&&utFutureEqual(cur.attachments.map(utFutureAttachmentKey),old.attachments.map(utFutureAttachmentKey))){const remaining=[...list];list=next.attachments.map(a=>{const i=remaining.findIndex(x=>utFutureAttachmentKey(x)===utFutureAttachmentKey(a));return i>=0?remaining.splice(i,1)[0]:clean(a)});changed=true}
+   if(changed){Object.assign(patch,{attachments:list,material:null,link:'',linkOpenInTab:false});applied.push(label)}if(conflict)skipped.push(label+' (lokalt ændret eller fjernet)');continue;
+  }
+  if(utFutureEqual(cur[field],next[field]))continue;
+  if(field==='work'){
+   // Skift aldrig gruppefaser eller elevspecifikke gruppehenvisninger automatisk.
+   if(!utFutureEqual(old.work.modes,next.work.modes)&&(utFutureHasGroupConfig(target)||utFutureHasGroupConfig(after)||utFutureHasGroupConfig(before))){skipped.push(label+' (gruppeinddeling)');continue}
+  }
+  let value=next[field];
+  if(!utFutureEqual(cur[field],old[field])){
+   // Bevar særskilt tekst, men tilføj et nyt afsnit ved en entydig tilføjelse.
+   if((field==='desc'||field==='need')&&next[field].startsWith(old[field])){
+    const suffix=next[field].slice(old[field].length),safe=old[field]===''||/^\s|^<(?:div|p|br|ul|ol|h[1-6])\b/i.test(suffix);
+    if(!suffix||!safe){skipped.push(label+' (lokalt ændret)');continue}
+    if(cur[field].endsWith(suffix))continue;
+    value=cur[field]+(old[field]===''&&cur[field]?(field==='desc'?'<br>':'\n'):'')+suffix;
+   }else{skipped.push(label+' (lokalt ændret)');continue}
+  }
+  if(field==='timer')Object.assign(patch,value);
+  else if(field==='work')Object.assign(patch,value,{mode:value.modes.at(-1)||''});
+  else patch[field]=utFutureCopy(value);
+  applied.push(label);
+ }
+ return {patch,applied,skipped};
+}
+function utFutureCandidates(src,item,boards=state.boards,today=iso(new Date())){
+ const families=utFutureFamilies(item),title=utFutureTitle(item);if(!families.length||item.type==='pause')return[];
+ const out=[];for(const b of boards||[]){if(!utFutureBoardEligible(b,src,today))continue;for(const x of b.items||[]){if(x.type==='pause')continue;const known=utFutureFamilies(x).some(f=>families.includes(f));const possible=!known&&title&&utFutureTitle(x)===title;if(known||possible)out.push({board:b,item:x,known:!!known})}}
+ return out.sort((a,b)=>utFutureBoardKey(a.board).localeCompare(utFutureBoardKey(b.board))||String(a.item.title).localeCompare(String(b.item.title),'da'));
+}
+function utFutureApply(src,before,after,selected){let count=0,skips=0;const family=utAgendaCopyFamily(before);for(const row of selected){if(!utFutureBoardEligible(row.board,src)||!row.board.items?.includes(row.item)||!state.boards.includes(row.board))continue;const plan=utFuturePlan(before,after,row.item);if(!plan.applied.length)continue;const previousFamily=utAgendaCopyFamily(row.item);const linkedFamily=row.item.utCopyFamily||family;const aliases=[...new Set([previousFamily,family,...(Array.isArray(row.item.utCopyAliases)?row.item.utCopyAliases:[])].filter(f=>f&&f!==linkedFamily))];Object.assign(row.item,plan.patch,{utCopyFamily:linkedFamily,utCopyAliases:aliases});count++;skips+=plan.skipped.length}return{count,skips}}
+function utFutureSaveDialog(src,before,after){
+ const changes=utFutureFieldChanges(before,after);if(!changes.length)return Promise.resolve([]);
+ const rows=utFutureCandidates(src,before).map(r=>({...r,plan:utFuturePlan(before,after,r.item)}));if(!rows.length)return Promise.resolve([]);
+ return new Promise(resolve=>{
+  const back=document.createElement('div');back.className='modalback';back.id='utFutureSaveBack';back.style.zIndex='11050';back.setAttribute('role','dialog');back.setAttribute('aria-modal','true');back.setAttribute('aria-labelledby','utFutureSaveHeading');
+  back.innerHTML='<div class="modal" style="width:min(790px,95vw);max-height:92vh;overflow:auto"><h2 id="utFutureSaveHeading">Gem ændringer</h2><p class="sub" id="utFutureSummary"></p><div class="field"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="radio" name="utFutureScope" value="one" checked style="width:auto;min-height:auto"> Opdater kun dette programpunkt</label><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="radio" name="utFutureScope" value="future" style="width:auto;min-height:auto"> Opdater også valgte fremtidige forekomster</label></div><div id="utFutureChoices" class="hidden"><p class="sub">Sikre kopier er markeret. Ældre punkter med samme overskrift kan være kopier, men skal godkendes af dig. Kun ændrede felter overføres; særskilte tilpasninger og gruppeinddelinger bevares.</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><button type="button" class="btn" id="utFutureAll">Vælg alle viste</button><button type="button" class="btn" id="utFutureNone">Fravælg alle</button></div><div id="utFutureList" style="max-height:40vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px"></div><p class="sub" id="utFutureCount"></p></div><div class="mactions"><button type="button" class="btn primary" id="utFutureConfirm">Gem ændringer</button><button type="button" class="btn" id="utFutureCancel">Fortryd</button></div></div>';
+  const q=id=>back.querySelector('#'+id),future=back.querySelector('[value="future"]'),list=q('utFutureList'),checks=[];
+  q('utFutureSummary').textContent=rows.length+' sikre eller mulige forekomster på '+new Set(rows.map(r=>r.board.id)).size+' fremtidige tavler.';
+  for(const row of rows){const lab=document.createElement('label');lab.style.cssText='display:grid;grid-template-columns:auto 1fr;gap:9px;padding:9px 5px;border-bottom:1px solid var(--line);align-items:start';const cb=document.createElement('input');cb.type='checkbox';cb.style.cssText='width:auto;min-height:auto;margin-top:3px';cb.disabled=!row.plan.applied.length;cb.checked=row.known&&!cb.disabled;const text=document.createElement('div');const name=document.createElement('div');name.style.fontWeight='700';const date=new Date(row.board.date+'T12:00').toLocaleDateString('da-DK',{weekday:'short',day:'numeric',month:'short',year:'numeric'});const boardName=row.board.name||'Tavle',subject=String(row.board.subject||'');name.textContent=[date,boardTimeRange(row.board),boardName,subject&&!boardName.includes(subject)?subject:'',row.item.title||''].filter(Boolean).join(' · ');const meta=document.createElement('div');meta.className='sub';meta.textContent=(row.known?'Kendt kopi':'Mulig ældre kopi – kontrollér')+' · '+(row.plan.applied.length?'Overføres: '+row.plan.applied.join(', '):'Ingen ændring nødvendig eller sikker');text.append(name,meta);if(row.plan.skipped.length){const warning=document.createElement('div');warning.className='sub';warning.textContent='Bevares: '+row.plan.skipped.join(', ');text.append(warning)}lab.append(cb,text);list.append(lab);checks.push({cb,row});cb.onchange=refresh;}
+  function refresh(){const n=checks.filter(x=>x.cb.checked&&!x.cb.disabled).length;q('utFutureChoices').classList.toggle('hidden',!future.checked);q('utFutureCount').textContent=n+' forekomster valgt. Ingen tidligere tavler ændres.';q('utFutureConfirm').disabled=future.checked&&!n}
+  function done(value){document.removeEventListener('keydown',key,true);back.remove();resolve(value)}
+  function key(e){if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();done(null)}}
+  back.querySelectorAll('input[type="radio"]').forEach(x=>x.onchange=refresh);q('utFutureAll').onclick=()=>{for(const x of checks)if(!x.cb.disabled)x.cb.checked=true;refresh()};q('utFutureNone').onclick=()=>{for(const x of checks)x.cb.checked=false;refresh()};q('utFutureCancel').onclick=()=>done(null);q('utFutureConfirm').onclick=()=>done(future.checked?checks.filter(x=>x.cb.checked&&!x.cb.disabled).map(x=>x.row):[]);back.onclick=e=>{if(e.target===back)done(null)};document.body.append(back);document.addEventListener('keydown',key,true);refresh();show(back);back.querySelector('[value="one"]').focus();
+ });
+}
+
 function utAgendaCloneForTransfer(item,keepLink,sourceBoard=null,targetBoard=null){
- const cp=JSON.parse(JSON.stringify(item||{}));cp.id=uid();
+ const cp=JSON.parse(JSON.stringify(item||{}));cp.id=uid();cp.utCopyFamily=utAgendaCopyFamily(item)||cp.id;
  if(Array.isArray(cp.attachments))cp.attachments=cp.attachments.map(a=>({...a,id:uid()}));
  utResetItemRuntime(cp);
  if(sourceBoard&&targetBoard&&String(sourceBoard.classId||'')!==String(targetBoard.classId||''))utResetCrossClassGroups(cp);
@@ -2934,7 +3017,9 @@ document.getElementById('utModeRelation').addEventListener('change',e=>{
 itMode.addEventListener('change',()=>{if(itMode.value)utWorkModesDraft.push(itMode.value);utRenderWorkModePicker();utAfterWorkModeChange()});document.getElementById('utAgendaStudentDrawEnabled')?.addEventListener('change',utRenderStudentDrawPrepOptions);newItem.onclick=()=>editItem();
 function utRefreshAgendaTimerFields(){const mode=document.getElementById('itTimerMode').value;const duration=document.getElementById('itDurationFields'),alarm=document.getElementById('itAlarmFields');duration.style.display=mode==='timer'?'grid':'none';alarm.style.display=mode==='alarm'?'':'none';for(const el of duration.querySelectorAll('input'))el.disabled=mode!=='timer';const time=document.getElementById('itAlarmTime');time.disabled=mode!=='alarm';time.required=mode==='alarm';}
 document.getElementById('itTimerMode').addEventListener('change',utRefreshAgendaTimerFields);
+let utAgendaSaving=false;
 async function utSaveAgendaItem(){
+ if(utAgendaSaving)return;utAgendaSaving=true;
  try{
   const title=itTitle.value.trim();
   if(!title){alert('Skriv en aktivitet, før punktet gemmes.');itTitle.focus();return}
@@ -2947,11 +3032,15 @@ async function utSaveAgendaItem(){
   if(!utCommitPendingLink())return;
   utNormalizeOutdoorDraftForModes();
   let o={title,desc:cleanRich(itDesc.innerHTML),need:itNeed.value.trim(),modes:[...utWorkModesDraft],utWorkModeRelation:utWorkModeRelation(utWorkModeDraftItem()),mode:utWorkModesDraft.at(-1)||'',mins:timerKind==='timer'?utAgendaMinutesFromParts(minRaw,secRaw):null,utAlarmTime:alarmTime,...utAgendaReadGroupPayload(),utGroupExtras:utAgendaReadExtras(),utShowGroupDraw:!!document.getElementById('utAgendaDrawEnabled')?.checked,utShowStudentDraw:!!document.getElementById('utAgendaStudentDrawEnabled')?.checked,utStudentDrawShowCount:document.getElementById('utAgendaStudentDrawShowCount')?.checked!==false,utStudentDrawExcluded:[...utStudentDrawExcludeDraft],link:'',linkOpenInTab:false,material:null,attachments:utAttachmentDraft.map(a=>({...a})),thumbnail:utItemThumbDraft?{...utItemThumbDraft}:null};
-  if(existing){Object.assign(existing,o);const gw=board().widgets?.find(w=>w.type==='groups');if(gw&&utAgendaActiveItem()?.id===existing.id)gw.utAgendaToken=null;}else board().items.push({id:uid(),...o,status:'open'});
-  save();
+  const src=board(),before=existing?utFutureCopy(existing):null,after=before?{...before,...o}:null;
+  const chosen=before?await utFutureSaveDialog(src,before,after):[];if(chosen===null)return;if(board()!==src)return;
+  const snapshots=chosen.map(row=>({item:row.item,before:utFutureCopy(row.item)}));
+  const result=before?utFutureApply(src,before,after,chosen):{count:0,skips:0};
+  if(existing){Object.assign(existing,o);if(result.count)existing.utCopyFamily=utAgendaCopyFamily(before);const gw=src.widgets?.find(w=>w.type==='groups');if(gw&&utAgendaActiveItem()?.id===existing.id)gw.utAgendaToken=null;}else src.items.push({id:uid(),...o,status:'open'});
+  try{save()}catch(err){if(chosen.length){for(const snap of [...snapshots,{item:existing,before}]){if(!snap.item||!snap.before)continue;for(const k of Object.keys(snap.item))delete snap.item[k];Object.assign(snap.item,snap.before)}}throw err}
   await window.utResourceSaveItem?.(existing||board().items[board().items.length-1],board());
-  hide(itemBack);renderAgenda();
- }catch(err){console.error('Kunne ikke gemme programpunkt',err);alert('Punktet kunne ikke gemmes. Fejl: '+(err?.message||err))}
+  hide(itemBack);renderAgenda();if(result.count)alert('Ændringer gemt på dette punkt og '+result.count+' fremtidige forekomster.'+(result.skips?' Lokalt tilpassede felter er bevaret.':''));
+ }catch(err){console.error('Kunne ikke gemme programpunkt',err);alert('Punktet kunne ikke gemmes. Fejl: '+(err?.message||err))}finally{utAgendaSaving=false}
 }
 document.getElementById('saveItemBtn').onclick=()=>utSaveAgendaItem();
 itemForm.onsubmit=e=>{e.preventDefault();utSaveAgendaItem()}
