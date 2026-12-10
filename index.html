@@ -156,14 +156,14 @@ body.viewing #boardView.ut-agenda-dense .agenda .item.current .title{font-size:c
 #itemBack .ut-emoji-picker{left:auto;right:0;max-width:min(330px,calc(100vw - 80px));box-sizing:border-box}
 @media(max-width:640px){#itemBack #itemForm{padding:16px}#itemBack .ut-emoji-picker{width:min(240px,calc(100vw - 80px));max-width:none;grid-template-columns:repeat(6,minmax(0,1fr))}#itemBack .ut-emoji-picker button:not(.ut-emoji-close){min-width:0!important;width:100%}}
 .ut-emoji-picker button{min-width:34px!important;width:34px;height:34px;font-size:21px;padding:0;border:0;background:transparent}.ut-emoji-picker button:hover{background:#f1f5f2}.ut-emoji-picker .ut-emoji-close{grid-column:1/-1;width:auto!important;min-width:0!important;font-size:13px!important;border:1px solid var(--line)!important;background:#fff!important;padding:0 8px!important}
-.richedit{width:100%;min-height:95px;border:1px solid var(--line);border-radius:9px;padding:10px;background:#fff;line-height:1.45;overflow:auto}.richedit ul{margin:5px 0;padding-left:23px}.richedit ul ul{margin:3px 0;padding-left:28px;list-style-type:circle}.richedit ul ul ul{list-style-type:square}
+.richedit{width:100%;min-height:95px;border:1px solid var(--line);border-radius:9px;padding:10px;background:#fff;line-height:1.45;overflow:auto}.richedit ul,.richedit ol{margin:5px 0;padding-left:23px}.richedit ol ol,.richedit ul ol{margin:3px 0;padding-left:28px}.richedit ul ul{margin:3px 0;padding-left:28px;list-style-type:circle}.richedit ul ul ul{list-style-type:square}
 /* Standard: ensartet linjeafstand ved Enter, også når man forlader en punktliste. */
 .richedit p{margin:0;line-height:inherit}
 /* Valgfrit mere luft mellem punkterne i netop den valgte liste. */
-.richedit ul.ut-list-spaced>li+li,.richdisplay ul.ut-list-spaced>li+li{margin-top:.7em}
+.richedit :is(ul,ol).ut-list-spaced>li+li,.richdisplay :is(ul,ol).ut-list-spaced>li+li{margin-top:.7em}
 .richbar .ut-list-spacing-button{width:auto;padding:0 8px;font-size:12px;font-weight:700;white-space:nowrap}
 .richbar .ut-list-spacing-button[aria-pressed="true"]{background:#e1eee7;border-color:#83a895}
-.richbar .ut-color-tool{width:auto;max-width:145px;min-height:34px;height:34px;padding:0 6px;border:1px solid var(--line);background:#fff;border-radius:7px;color:#202621;font-size:13px;font-weight:700;cursor:pointer}
+.richbar .ut-list-tool,.richbar .ut-color-tool{width:auto;max-width:145px;min-height:34px;height:34px;padding:0 6px;border:1px solid var(--line);background:#fff;border-radius:7px;color:#202621;font-size:13px;font-weight:700;cursor:pointer}
 /* Disse fire tekstfarver gælder både i editoren og efter Gem på elevtavlen. */
 .richedit .ut-text-black,.richdisplay .ut-text-black{color:#202621!important}
 .richedit .ut-text-blue,.richdisplay .ut-text-blue{color:#174B9D!important}
@@ -221,7 +221,7 @@ body.viewing #boardView.ut-agenda-dense .agenda .item.current .title{font-size:c
 .withSide .richdisplay .ut-column-row,.withSide .richdisplay .ut-columns:not(:has(> .ut-column-row)){grid-template-columns:1fr!important}
 .withSide .richdisplay .ut-column-row>.ut-column + .ut-column,.withSide .richdisplay .ut-columns:not(:has(> .ut-column-row))>.ut-column + .ut-column{border-left:0;border-top:1px solid color-mix(in srgb,currentColor 23%,transparent);padding-left:0;padding-top:10px}
 @media(max-width:720px){#itemBack .richedit .ut-column-row{grid-template-columns:1fr}#itemBack .richedit .ut-column{min-height:75px}}
-.richdisplay ul{margin:5px 0;padding-left:23px}.richdisplay ul ul{margin:3px 0;padding-left:28px;list-style-type:circle}.richdisplay ul ul ul{list-style-type:square}.richdisplay p{margin:4px 0}.notesrich{min-height:220px;resize:vertical}.notesrich:focus{min-height:360px}
+.richdisplay ul,.richdisplay ol{margin:5px 0;padding-left:23px}.richdisplay ol ol,.richdisplay ul ol{margin:3px 0;padding-left:28px}.richdisplay ul ul{margin:3px 0;padding-left:28px;list-style-type:circle}.richdisplay ul ul ul{list-style-type:square}.richdisplay p{margin:4px 0}.notesrich{min-height:220px;resize:vertical}.notesrich:focus{min-height:360px}
 
 .birthday{position:relative;background:#fff;border:2px solid #d9b9b9;border-radius:16px;padding:18px 46px 18px 18px;box-shadow:var(--shadow);font-size:18px;overflow:hidden;margin-bottom:12px}
 .birthday .birthtitle{display:flex;align-items:center;justify-content:center;gap:12px;text-align:center;font-size:25px;font-weight:850;letter-spacing:.04em}
@@ -4340,7 +4340,10 @@ function cleanRich(html){
  };
  t.content.querySelectorAll('*').forEach(el=>{
   const cfg=allowed.get(el);
-  const listSpacing=el.tagName==='UL'&&el.classList.contains('ut-list-spaced');
+  const listSpacing=el.matches('ul,ol')&&el.classList.contains('ut-list-spaced');
+  // Bevar browserens nummerering ved delte lister, men ingen vilkårlige attributter.
+  const numberAttr=el.tagName==='OL'?'start':el.tagName==='LI'&&el.parentElement?.tagName==='OL'?'value':null;
+  const numberValue=numberAttr?el.getAttribute(numberAttr):null;
   let name=['black','blue','red','green'].find(n=>el.classList.contains('ut-text-'+n));
   if(!name){const val=(el.style.color||el.getAttribute('color')||'').toLowerCase().replace(/\s+/g,'');name=colors[val]||null}
   [...el.attributes].forEach(a=>el.removeAttribute(a.name));
@@ -4350,6 +4353,7 @@ function cleanRich(html){
   if(name)classes.push('ut-text-'+name);
   if(classes.length)el.className=classes.join(' ');
   if(cfg?.count)el.dataset.columns=String(cfg.count);
+  if(numberValue!==null&&/^-?\d{1,9}$/.test(numberValue))el.setAttribute(numberAttr,numberValue);
  });
  return t.innerHTML.trim();
 }
@@ -4359,7 +4363,7 @@ function utToggleListSpacing(editor){
  const sel=getSelection();if(!sel?.rangeCount)return;
  const anchor=sel.getRangeAt(0).startContainer;
  const node=anchor.nodeType===1?anchor:anchor.parentElement;
- const list=node?.closest?.('ul');
+ const list=node?.closest?.('ul,ol');
  if(!list||!editor.contains(list)){
   alert('Placér markøren i den punktopstilling, du vil ændre afstanden i.');return;
  }
@@ -4390,8 +4394,11 @@ function richListLevel(editor,direction){
   document.execCommand("indent",false,null);
  }else{
   const list=li.parentElement;
-  const parentLi=list&&list.parentElement&&list.parentElement.tagName==="LI"?list.parentElement:null;
-  if(!parentLi||!editor.contains(parentLi))return;
+  // Chromium kan danne en indrykket liste direkte under den ydre liste.
+  // Håndtér både denne struktur og en almindelig liste indlejret i et LI.
+  const directNested=!!list?.parentElement?.matches('ul,ol');
+  const parentLi=directNested?list.previousElementSibling:list?.parentElement;
+  if(!parentLi||parentLi.tagName!=="LI"||!editor.contains(parentLi))return;
   const outerList=parentLi.parentElement;
   if(!outerList||!outerList.matches("ul,ol"))return;
 
@@ -4406,7 +4413,7 @@ function richListLevel(editor,direction){
    following.forEach(x=>childList.append(x));
   }
 
-  outerList.insertBefore(li,parentLi.nextSibling);
+  outerList.insertBefore(li,directNested?list.nextSibling:parentLi.nextSibling);
   if(!list.querySelector(":scope > li"))list.remove();
 
   // Bevar en brugbar markørposition efter flytningen.
@@ -4617,7 +4624,16 @@ function makeToolbar(bar,editor){
   ["?","Indsæt ?",()=>insertSymbol(editor," ? ")],
   ["!","Indsæt !",()=>insertSymbol(editor," ! ")]
  ];
- specs.forEach(([txt,title,fn])=>{let b=document.createElement("button");b.type="button";b.innerHTML=txt==="I"?"<i>I</i>":txt==="U"?"<u>U</u>":txt==="B"?"<b>B</b>":txt;b.title=title;if(txt==="↕ Luft")b.classList.add("ut-list-spacing-button");b.onmousedown=e=>{e.preventDefault();utSaveEditorRange(editor);fn();utSaveEditorRange(editor);if(txt==="↕ Luft"){let n=getSelection()?.anchorNode;let list=(n?.nodeType===1?n:n?.parentElement)?.closest?.("ul");b.setAttribute("aria-pressed",String(!!list?.classList.contains("ut-list-spaced")))}};bar.append(b)});
+ specs.forEach(([txt,title,fn])=>{if(txt==="•"&&editor===itDesc){
+  const lists=document.createElement('select');lists.className='ut-list-tool';
+  lists.title='Vælg punktopstilling med punkter eller tal';lists.setAttribute('aria-label','Punktopstilling');
+  lists.add(new Option('☷ Liste',''));
+  lists.add(new Option('• Punkter','insertUnorderedList'));
+  lists.add(new Option('1. Tal','insertOrderedList'));
+  lists.onpointerdown=()=>utSaveEditorRange(editor);
+  lists.onchange=()=>{const cmd=lists.value;lists.value='';if(cmd){richCmd(editor,cmd);utSaveEditorRange(editor)}};
+  bar.append(lists);return;
+ }let b=document.createElement("button");b.type="button";b.innerHTML=txt==="I"?"<i>I</i>":txt==="U"?"<u>U</u>":txt==="B"?"<b>B</b>":txt;b.title=title;if(txt==="↕ Luft")b.classList.add("ut-list-spacing-button");b.onmousedown=e=>{e.preventDefault();utSaveEditorRange(editor);fn();utSaveEditorRange(editor);if(txt==="↕ Luft"){let n=getSelection()?.anchorNode;let list=(n?.nodeType===1?n:n?.parentElement)?.closest?.("ul,ol");b.setAttribute("aria-pressed",String(!!list?.classList.contains("ut-list-spaced")))}};bar.append(b)});
  utAddEmojiPicker(bar,editor);
  const colors=document.createElement('select');colors.className='ut-color-tool';
  colors.title='Skriftfarve – markér tekst, og vælg sort, blå, rød eller grøn';
