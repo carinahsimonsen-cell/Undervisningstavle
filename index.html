@@ -558,6 +558,10 @@ body.viewing .agenda .item.ut-upcoming .title{font-size:17px;font-weight:750}
 body.viewing .agenda .ut-agenda-arrow{display:flex;justify-content:center;align-items:center;min-height:30px;height:auto;gap:8px;padding:1px 8px;font-size:28px;font-weight:900;color:#527ca3;line-height:1.15}
 body.viewing .agenda .ut-agenda-arrow .ut-link-arrow-text{font-family:inherit;font-size:clamp(16px,1.55vw,22px);font-weight:800;line-height:1.2;overflow-wrap:anywhere;max-width:calc(100% - 40px)}
 .ut-agenda-link-control{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px;min-height:30px;margin:-2px 0;padding:2px 8px}
+.ut-agenda-gap{display:grid;grid-template-columns:clamp(92px,22%,140px) minmax(0,1fr) clamp(92px,22%,140px);align-items:center;min-height:30px;margin:-2px 0;padding:2px 8px;gap:4px}
+.ut-agenda-gap .ut-insert-item{grid-column:1;justify-self:start;min-height:28px;padding:4px 8px;font-size:12px;line-height:1.2;border-radius:8px;white-space:normal;text-align:center}
+.ut-agenda-gap .ut-agenda-link-control{grid-column:2;margin:0;padding:0;min-width:0}
+body.viewing .ut-agenda-gap{display:none!important}
 .ut-agenda-link-control .btn{font-size:12px;padding:5px 10px;border-radius:999px;background:#eef5fb;border-color:#bfd5e8;color:#27445d}
 .ut-agenda-link-control.linked .btn{background:#dceeff;border-color:#8fbee5;font-weight:750}
 .ut-agenda-link-control .ut-link-label-input{width:min(420px,100%);min-width:min(260px,100%);max-width:100%;border:1px solid #bfd5e8;border-radius:9px;background:var(--paper,#fff);color:var(--ink,#202621);padding:7px 10px;font-size:13px;min-height:36px}
@@ -1832,7 +1836,7 @@ function utAgendaConcreteGroups(item){
  return groups.filter(g=>Array.isArray(g)&&g.length);
 }
 function utAgendaPreviousGroupSources(item){
- const b=board();if(!b?.items?.length)return[];const currentId=item?.id||editingItem||'';let end=currentId?b.items.findIndex(x=>x.id===currentId):b.items.length;if(end<0)end=b.items.length;
+ const b=board();if(!b?.items?.length)return[];const currentId=item?.id||editingItem||'';let end=currentId?b.items.findIndex(x=>x.id===currentId):b.items.length;if(!currentId&&utAgendaInsertTarget){end=utAgendaInsertionIndex(b,utAgendaInsertTarget);if(end<0)return []}else if(end<0)end=b.items.length;
  const numbers=utAgendaNumbering(b.items),out=[];
  for(let i=0;i<end;i++){
   const x=b.items[i];if(!x||x.type==='pause'||!x.utGroup||x.utGroup.kind==='none')continue;
@@ -2955,8 +2959,51 @@ function utFormatAgendaDuration(value,b=board()){
  if(m)return m+' '+boardText(m===1?'min':'min',m===1?'min':'min',m===1?'Min.':'Min.',b);
  return sec+' '+boardText('sek','sec','Sek.',b);
 }
+// Nye punkter placeres efter et stabilt anker-ID, ikke efter et gemt indeks.
+let utAgendaInsertTarget=null;
+function utAgendaInsertionIndex(b,target){
+ if(!target)return b.items.length;
+ if(b.id!==target.boardId)return -1;
+ return b.items.findIndex(item=>item.id===target.beforeId);
+}
+function utInsertAgendaItem(b,item,target,allowUnlink=false){
+ const index=utAgendaInsertionIndex(b,target);if(index<0)return null;
+ const prev=b.items[index-1],next=b.items[index];
+ const linked=!!(prev&&next&&prev.type!=='pause'&&next.type!=='pause'&&prev.utLinkedNext);
+ if(linked&&!allowUnlink)return null;
+ const undo=()=>{const at=b.items.indexOf(item);if(at>=0)b.items.splice(at,1);if(linked)prev.utLinkedNext=true};
+ if(linked)prev.utLinkedNext=false;
+ b.items.splice(index,0,item);return {index,undo};
+}
+function utAppendAgendaGap(b,index){
+ const next=b.items[index];if(!next)return;
+ const gap=document.createElement('div');gap.className='ut-agenda-gap editonly';
+ const add=document.createElement('button');add.type='button';add.className='btn primary ut-insert-item';
+ add.textContent=boardText('+ Nyt punkt','+ New item','+ Neuer Punkt',b);
+ add.title=boardText('Indsæt nyt programpunkt her','Insert a new agenda item here','Neuen Programmpunkt hier einfügen',b);
+ add.setAttribute('aria-label',add.title);add.onclick=()=>editItem(null,{boardId:b.id,beforeId:next.id});gap.append(add);
+ const x=b.items[index-1];
+ if(x&&x.type!=='pause'&&next.type!=='pause'){
+    const link=document.createElement('div');link.className='ut-agenda-link-control'+(x.utLinkedNext?' linked':'');
+    const btn=document.createElement('button');btn.type='button';btn.className='btn';
+    btn.textContent=x.utLinkedNext?boardText('↓ Punkter koblet · fjern kobling','↓ Linked items · remove link','↓ Punkte verknüpft · Verknüpfung lösen',b):boardText('↓ Kobl punkter sammen','↓ Link items','↓ Punkte verknüpfen',b);
+    btn.onclick=()=>{x.utLinkedNext=!x.utLinkedNext;save();renderAgenda()};link.append(btn);
+    if(x.utLinkedNext){
+     const field=document.createElement('input');field.type='text';field.className='ut-link-label-input';
+     field.maxLength=100;field.value=utLinkLabelForBoard(x.utLinkedNextText,b);
+     field.placeholder=boardText('Tekst ved pilen (valgfri)','Text next to arrow (optional)','Text neben dem Pfeil (optional)',b);field.setAttribute('aria-label',boardText('Valgfri tekst ved koblingspilen','Optional text by the linking arrow','Optionaler Text am Verbindungspfeil',b));
+     const choices=document.createElement('datalist');choices.id='ut-link-suggestions-'+(index-1);
+     utLinkLabelsForBoard(b).forEach(value=>choices.append(new Option(value,value)));
+     field.setAttribute('list',choices.id);
+     field.oninput=()=>{x.utLinkedNextText=field.value;save()};
+     link.append(field,choices);
+    }
+    gap.append(link);
+ }
+ agenda.append(gap);
+}
 function renderAgenda(){utRenderBoardTopic();syncAgendaTimer();const currentBoard=board(),currentIndexForFloat=cur();document.querySelectorAll('.ut-group-float[data-agenda-item-id]').forEach(panel=>{const idx=currentBoard?.items?.findIndex(x=>x.id===panel.dataset.agendaItemId)??-1;const active=idx>=0&&currentIndexForFloat>=0&&(idx===currentIndexForFloat||utAgendaLinkedFrom(currentBoard.items,currentIndexForFloat,idx));if(!active)panel.remove()});const before=board()?.widgets?.find(w=>w.type==='groups')?.utAgendaToken;utAgendaGroupSync();const after=board()?.widgets?.find(w=>w.type==='groups')?.utAgendaToken;if(before!==after)queueMicrotask(()=>{renderWidgets();refreshOpenTimerSides()});agenda.innerHTML="";let b=board();const boardViewEl=document.getElementById("boardView");if(boardViewEl){boardViewEl.classList.remove("ut-agenda-few","ut-agenda-medium","ut-agenda-normal","ut-agenda-dense");const agendaCount=(b.items||[]).filter(x=>x?.type!=="pause").length;boardViewEl.classList.add(agendaCount<=3?"ut-agenda-few":agendaCount<=5?"ut-agenda-medium":agendaCount<=8?"ut-agenda-normal":"ut-agenda-dense")}if(!b.items.length){let empty=document.createElement("div");empty.className="sub editonly";empty.textContent="Ingen programpunkter endnu. Tavlen kan sagtens bruges med fx Tavlenoter, Besked eller Timer.";agenda.append(empty)}let ci=cur(),viewing=document.body.classList.contains("viewing"),agendaNumbers=utAgendaNumbering(b.items);
- b.items.forEach((x,i)=>{const linkedFromActive=viewing&&ci>=0&&x.status==='open'&&utAgendaLinkedFrom(b.items,ci,i);const upcoming=viewing&&x.status==='open'&&i!==ci&&!linkedFromActive;
+ b.items.forEach((x,i)=>{if(!viewing)utAppendAgendaGap(b,i);const linkedFromActive=viewing&&ci>=0&&x.status==='open'&&utAgendaLinkedFrom(b.items,ci,i);const upcoming=viewing&&x.status==='open'&&i!==ci&&!linkedFromActive;
   if(x.type==='pause'){let r=document.createElement('div');r.dataset.agendaItemId=x.id;r.className='item ut-pause-item '+(i===ci?'current ':'')+(x.status==='done'?'done ':x.status==='skipped'?'skipped ':'');let h=document.createElement('span');h.className='handle editonly';h.textContent='☰';r.append(h);let st=document.createElement('span');st.className='status';st.textContent=x.status==='done'?'✓':x.status==='skipped'?'↷':'';r.append(st);let co=document.createElement('div');co.className='content';let ti=document.createElement('div');ti.className='title ut-pause-time';ti.textContent=pauseLabel(x,b);co.append(ti);if(i===ci&&x.pauseEnd){let sub=document.createElement('div');sub.className='ut-pause-continue';sub.textContent=boardText('Vi fortsætter kl. ','We continue at ','Wir machen weiter um ',b)+x.pauseEnd;co.append(sub)}r.append(co);let ac=document.createElement('div');ac.className='actions';ac.append(ib('✎','Redigér pause',()=>openPauseEditor(x),'editonly'));ac.append(ib('⧉','Kopiér eller flyt til en anden tavle',()=>utAgendaTransferItem(x),'editonly'));if(i===ci){ac.append(ib('✓',boardText('Fortsæt','Continue','Weiter',b),()=>utSetAgendaGroupStatus(i,'done')))}else if(x.status!=='open')ac.append(ib('↶',boardText('Fortryd','Undo','Rückgängig',b),()=>utReopenAgendaGroup(i)));r.append(ac);r.draggable=!viewing;r.ondragstart=()=>{dragItem=x.id;r.classList.add('dragging')};r.ondragend=()=>dragItem=null;r.ondragover=e=>{if(dragItem&&dragItem!==x.id){e.preventDefault();r.classList.add('over')}};r.ondragleave=()=>r.classList.remove('over');r.ondrop=e=>{e.preventDefault();let f=b.items.findIndex(z=>z.id===dragItem),to=b.items.findIndex(z=>z.id===x.id);if(f>=0&&to>=0&&f!==to){b.items.splice(to,0,b.items.splice(f,1)[0]);save();renderAgenda()}};if(viewing){r.style.cursor='pointer';r.onclick=e=>{if(i===cur()||!utAgendaCardCanNavigateTarget(e.target))return;utSetActiveAgendaItem(x.id)}}agenda.append(r);return}
   let r=document.createElement("div");r.dataset.agendaItemId=x.id;r.className="item "+(i===ci?"current ":"")+(x.status==="done"?"done ":"")+(x.status==="skipped"?"skipped ":"")+(linkedFromActive&&i!==ci?"ut-linked-active ":"")+(upcoming?"ut-upcoming ":"");
   let h=document.createElement("span");h.className="handle editonly";h.textContent="☰";r.append(h);let st=document.createElement("span");st.className="status";st.textContent=x.status==="done"?"✓":x.status==="skipped"?"↷":"";r.append(st);
@@ -2974,22 +3021,6 @@ function renderAgenda(){utRenderBoardTopic();syncAgendaTimer();const currentBoar
     const label=utLinkLabelForBoard(x.utLinkedNextText,b).trim();
     if(label){const txt=document.createElement('span');txt.className='ut-link-arrow-text';txt.textContent=label;arrow.append(txt)}
     agenda.append(arrow);
-   }else if(!viewing){
-    const link=document.createElement('div');link.className='ut-agenda-link-control'+(x.utLinkedNext?' linked':'');
-    const btn=document.createElement('button');btn.type='button';btn.className='btn';
-    btn.textContent=x.utLinkedNext?boardText('↓ Punkter koblet · fjern kobling','↓ Linked items · remove link','↓ Punkte verknüpft · Verknüpfung lösen',b):boardText('↓ Kobl punkter sammen','↓ Link items','↓ Punkte verknüpfen',b);
-    btn.onclick=()=>{x.utLinkedNext=!x.utLinkedNext;save();renderAgenda()};link.append(btn);
-    if(x.utLinkedNext){
-     const field=document.createElement('input');field.type='text';field.className='ut-link-label-input';
-     field.maxLength=100;field.value=utLinkLabelForBoard(x.utLinkedNextText,b);
-     field.placeholder=boardText('Tekst ved pilen (valgfri)','Text next to arrow (optional)','Text neben dem Pfeil (optional)',b);field.setAttribute('aria-label',boardText('Valgfri tekst ved koblingspilen','Optional text by the linking arrow','Optionaler Text am Verbindungspfeil',b));
-     const choices=document.createElement('datalist');choices.id='ut-link-suggestions-'+i;
-     utLinkLabelsForBoard(b).forEach(value=>choices.append(new Option(value,value)));
-     field.setAttribute('list',choices.id);
-     field.oninput=()=>{x.utLinkedNextText=field.value;save()};
-     link.append(field,choices);
-    }
-    agenda.append(link);
    }
   }
  });utScheduleAgendaTimerPosition()}
@@ -3003,7 +3034,7 @@ function utRenderStudentDrawPrepOptions(){
  if(!students.length){const empty=document.createElement('div');empty.className='sub';empty.textContent=c?'Ingen elever er med under Dagens elever.':'Knyt en klasse til tavlen for at vælge elever.';list.append(empty);return}
  students.forEach(name=>{const label=document.createElement('label');label.style.cssText='display:flex;align-items:center;gap:7px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--paper)';const cb=document.createElement('input');cb.type='checkbox';cb.style.width='auto';cb.checked=selected.has(name);cb.onchange=()=>{if(cb.checked){if(!utStudentDrawExcludeDraft.includes(name))utStudentDrawExcludeDraft.push(name)}else utStudentDrawExcludeDraft=utStudentDrawExcludeDraft.filter(n=>n!==name)};const tx=document.createElement('span');tx.textContent=name;label.append(cb,tx);list.append(label)})
 }
-function editItem(x=null){editingItem=x?.id||null;itemHead.textContent=x?"Redigér programpunkt":"Nyt programpunkt";itTitle.value=x?.title||"";itDesc.innerHTML=x?.desc||"";itDesc._utSavedRange=null;utPrepareColumnEditors(itDesc);itNeed.value=x?.need||"";utWorkModesDraft=utItemModes(x);utWorkRelationDraft=utWorkModeRelation(x);itMode.value=utWorkModesDraft.at(-1)||"";utRenderWorkModePicker();{const tp=utAgendaTimeParts(x?.mins);const minEl=document.getElementById("itMinutes"),secEl=document.getElementById("itSeconds");if(minEl)minEl.value=x?.mins?tp.minutes:"";if(secEl)secEl.value=x?.mins&&tp.seconds?tp.seconds:"";document.getElementById("itTimerMode").value=utAgendaTimerKind(x);document.getElementById("itAlarmTime").value=x?.utAlarmTime||"";utRefreshAgendaTimerFields();}itLink.value="";const slideStartInput=document.getElementById("utSlideStart");if(slideStartInput)slideStartInput.value="";utRefreshSlideStartField();const studentDraw=document.getElementById('utAgendaStudentDrawEnabled');if(studentDraw)studentDraw.checked=!!x?.utShowStudentDraw;const showCount=document.getElementById('utAgendaStudentDrawShowCount');if(showCount)showCount.checked=x?.utStudentDrawShowCount!==false;utStudentDrawExcludeDraft=[...(Array.isArray(x?.utStudentDrawExcluded)?x.utStudentDrawExcluded:(Array.isArray(x?.utStudentDraw?.excluded)?x.utStudentDraw.excluded:[]))];const materialNameInput=document.getElementById('utMaterialDisplayName');if(materialNameInput)materialNameInput.value="";pendingMaterialFile=null;materialFile.value="";materialFileName.textContent="";pdfStartPage.value=1;pdfStartField.classList.add("hidden");utAttachmentDraft=utItemAttachmentList(x).map(a=>({...a}));utItemThumbDraft=x?.thumbnail?{...x.thumbnail}:null;utRenderAttachmentDraft();utRenderThumbEditor();show(itemBack);utAgendaSetupFields(x);utRenderStudentDrawPrepOptions();itTitle.focus()}
+function editItem(x=null,insertTarget=null){editingItem=x?.id||null;utAgendaInsertTarget=x?null:insertTarget;itemHead.textContent=x?"Redigér programpunkt":"Nyt programpunkt";itTitle.value=x?.title||"";itDesc.innerHTML=x?.desc||"";itDesc._utSavedRange=null;utPrepareColumnEditors(itDesc);itNeed.value=x?.need||"";utWorkModesDraft=utItemModes(x);utWorkRelationDraft=utWorkModeRelation(x);itMode.value=utWorkModesDraft.at(-1)||"";utRenderWorkModePicker();{const tp=utAgendaTimeParts(x?.mins);const minEl=document.getElementById("itMinutes"),secEl=document.getElementById("itSeconds");if(minEl)minEl.value=x?.mins?tp.minutes:"";if(secEl)secEl.value=x?.mins&&tp.seconds?tp.seconds:"";document.getElementById("itTimerMode").value=utAgendaTimerKind(x);document.getElementById("itAlarmTime").value=x?.utAlarmTime||"";utRefreshAgendaTimerFields();}itLink.value="";const slideStartInput=document.getElementById("utSlideStart");if(slideStartInput)slideStartInput.value="";utRefreshSlideStartField();const studentDraw=document.getElementById('utAgendaStudentDrawEnabled');if(studentDraw)studentDraw.checked=!!x?.utShowStudentDraw;const showCount=document.getElementById('utAgendaStudentDrawShowCount');if(showCount)showCount.checked=x?.utStudentDrawShowCount!==false;utStudentDrawExcludeDraft=[...(Array.isArray(x?.utStudentDrawExcluded)?x.utStudentDrawExcluded:(Array.isArray(x?.utStudentDraw?.excluded)?x.utStudentDraw.excluded:[]))];const materialNameInput=document.getElementById('utMaterialDisplayName');if(materialNameInput)materialNameInput.value="";pendingMaterialFile=null;materialFile.value="";materialFileName.textContent="";pdfStartPage.value=1;pdfStartField.classList.add("hidden");utAttachmentDraft=utItemAttachmentList(x).map(a=>({...a}));utItemThumbDraft=x?.thumbnail?{...x.thumbnail}:null;utRenderAttachmentDraft();utRenderThumbEditor();show(itemBack);utAgendaSetupFields(x);utRenderStudentDrawPrepOptions();itTitle.focus()}
 document.getElementById('utModeRelation').addEventListener('change',e=>{
  utWorkRelationDraft=e.target.value==='choice'?'choice':'sequence';utRenderWorkModePicker();
  const item=editingItem?board()?.items?.find(x=>x.id===editingItem):null;
@@ -3028,6 +3059,9 @@ async function utSaveAgendaItem(){
   if(minRaw!==''&&(!Number.isFinite(+minRaw)||+minRaw<0||+minRaw>180)){alert('Minutter skal være mellem 0 og 180.');minEl?.focus();return}
   if(secRaw!==''&&(!Number.isFinite(+secRaw)||+secRaw<0||+secRaw>59)){alert('Sekunder skal være mellem 0 og 59.');secEl?.focus();return}
   let existing=editingItem?board().items.find(x=>x.id===editingItem):null;
+  const insertTarget=existing?null:utAgendaInsertTarget;
+  let allowUnlink=false;
+  if(insertTarget){const b=board(),at=utAgendaInsertionIndex(b,insertTarget);if(at<0){alert('Placeringen findes ikke længere. Luk vinduet og vælg placeringen igen.');return}const prev=b.items[at-1],next=b.items[at];if(prev&&next&&prev.type!=='pause'&&next.type!=='pause'&&prev.utLinkedNext){if(!confirm('De to programpunkter er koblet sammen. Hvis du indsætter et nyt punkt her, fjernes koblingen. Vil du fortsætte?'))return;allowUnlink=true}}
   {const links=utAgendaReadGroupLinks();if(links.some(g=>g.kind==='manual'&&!g.sourceItemId&&!(g.groups||[]).length)){alert('Fordel først eleverne i alle manuelle inddelinger, eller vælg en anden inddeling.');return}}
   if(!utCommitPendingLink())return;
   utNormalizeOutdoorDraftForModes();
@@ -3036,9 +3070,11 @@ async function utSaveAgendaItem(){
   const chosen=before?await utFutureSaveDialog(src,before,after):[];if(chosen===null)return;if(board()!==src)return;
   const snapshots=chosen.map(row=>({item:row.item,before:utFutureCopy(row.item)}));
   const result=before?utFutureApply(src,before,after,chosen):{count:0,skips:0};
-  if(existing){Object.assign(existing,o);if(result.count)existing.utCopyFamily=utAgendaCopyFamily(before);const gw=src.widgets?.find(w=>w.type==='groups');if(gw&&utAgendaActiveItem()?.id===existing.id)gw.utAgendaToken=null;}else src.items.push({id:uid(),...o,status:'open'});
-  try{save()}catch(err){if(chosen.length){for(const snap of [...snapshots,{item:existing,before}]){if(!snap.item||!snap.before)continue;for(const k of Object.keys(snap.item))delete snap.item[k];Object.assign(snap.item,snap.before)}}throw err}
-  await window.utResourceSaveItem?.(existing||board().items[board().items.length-1],board());
+  let savedItem=existing,insertion=null;
+  if(existing){Object.assign(existing,o);if(result.count)existing.utCopyFamily=utAgendaCopyFamily(before);const gw=src.widgets?.find(w=>w.type==='groups');if(gw&&utAgendaActiveItem()?.id===existing.id)gw.utAgendaToken=null;}else{savedItem={id:uid(),...o,status:'open'};insertion=utInsertAgendaItem(src,savedItem,insertTarget,allowUnlink);if(!insertion){alert('Placeringen er ændret. Luk vinduet og vælg placeringen igen.');return}}
+  try{save()}catch(err){if(insertion)insertion.undo();if(chosen.length){for(const snap of [...snapshots,{item:existing,before}]){if(!snap.item||!snap.before)continue;for(const k of Object.keys(snap.item))delete snap.item[k];Object.assign(snap.item,snap.before)}}throw err}
+  await window.utResourceSaveItem?.(savedItem,src);
+  utAgendaInsertTarget=null;
   hide(itemBack);renderAgenda();if(result.count)alert('Ændringer gemt på dette punkt og '+result.count+' fremtidige forekomster.'+(result.skips?' Lokalt tilpassede felter er bevaret.':''));
  }catch(err){console.error('Kunne ikke gemme programpunkt',err);alert('Punktet kunne ikke gemmes. Fejl: '+(err?.message||err))}finally{utAgendaSaving=false}
 }
@@ -4987,7 +5023,7 @@ function openItemMaterialPicker(){
 
 // Tilføj materialereference uden at gemme PDF'en igen.
 const form=document.getElementById('itemForm');if(form){const oldHandler=form.onsubmit;form.onsubmit=async e=>{if(false&&fileState.picked){const m=fileState.picked;const oldPending=pendingMaterialFile;const existing=editingItem?board().items.find(x=>x.id===editingItem):null;const o={title:itTitle.value.trim(),desc:cleanRich(itDesc.innerHTML),need:itNeed.value.trim(),modes:[...utWorkModesDraft],mode:utWorkModesDraft.at(-1)||'',mins:utAgendaMinutesFromParts(document.getElementById("itMinutes")?.value,document.getElementById("itSeconds")?.value),...utAgendaReadGroupPayload(),utGroupExtras:utAgendaReadExtras(),utShowGroupDraw:!!document.getElementById('utAgendaDrawEnabled')?.checked,utShowStudentDraw:!!document.getElementById('utAgendaStudentDrawEnabled')?.checked,link:'',linkOpenInTab:false,material:{fileId:m.fileId,name:m.fileName||m.name,type:m.mime||'application/pdf',startPage:Math.max(1,+pdfStartPage.value||1)}};e.preventDefault();if(existing){Object.assign(existing,o);const gw=board().widgets?.find(w=>w.type==='groups');if(gw&&utAgendaActiveItem()?.id===existing.id)gw.utAgendaToken=null;}else board().items.push({id:uid(),...o,status:'open'});save();await window.utResourceSaveItem?.(existing||board().items[board().items.length-1],board());hide(itemBack);renderAgenda();fileState.picked=null;pendingMaterialFile=oldPending;return}if(typeof oldHandler==='function')return oldHandler.call(form,e)};}
-const originalEdit=editItem;editItem=function(x=null){originalEdit(x);suggest()};
+const originalEdit=editItem;editItem=function(x=null,insertTarget=null){originalEdit(x,insertTarget);suggest()};
 if(materialFile)materialFile.addEventListener('change',()=>{fileState.picked=null});
 if(linkInput)linkInput.addEventListener('input',()=>{if(linkInput.value.trim())fileState.picked=null});
 })();
@@ -5030,7 +5066,7 @@ wYoutubeUrl.addEventListener('change',()=>{void updateYoutubeTitle()});wYoutubeU
 const priorEditWidget=editWidget;editWidget=function(w){lastYtAutoTitle='';lastYtAutoUrl='';priorEditWidget(w);if(w.type==='youtube'&&(!w.title||w.title===defaultYtTitle()))void updateYoutubeTitle()};
 function linkedCourseNameForItem(x){if(!x)return '';if(x.utCourseId){const c=read().find(c=>c.id===x.utCourseId);if(c){x.utCourse=c.name;return c.name}if(x.utCourse)return x.utCourse}if(Object.prototype.hasOwnProperty.call(x,'utCourse'))return x.utCourse||'';const origin=(x.attachments||[]).find(a=>a.utCourseId||a.utCourse);if(origin){const c=origin.utCourseId?read().find(c=>c.id===origin.utCourseId):null;return c?.name||origin.utCourse||''}return ''}
 function linkedCourseNameForWidget(w){if(!w)return '';if(w.utCourseId){const c=read().find(c=>c.id===w.utCourseId);if(c){w.utCourse=c.name;return c.name}if(w.utCourse)return w.utCourse}return Object.prototype.hasOwnProperty.call(w,'utCourse')?(w.utCourse||''):''}
-const originalEditItem=editItem;editItem=function(x=null){if(x&&x.utCourse&&!x.utCourseId){const c=read().find(c=>norm(c.name)===norm(x.utCourse));if(c){const entries=itemResourceEntries(x),ids=[];for(const entry of entries){const match=c.materials?.find(m=>keyOf(m)===keyOf(entry.resource));if(match){ids.push(match.id);if(entry.attachment){entry.attachment.utCourseId=c.id;entry.attachment.utCourse=c.name;entry.attachment.utResourceId=match.id}}}x.utCourseId=c.id;if(ids.length){x.utResourceIds=ids;if(ids.length===1)x.utResourceId=ids[0]}save()}}originalEditItem(x);if(itemSelect){const linkedName=linkedCourseNameForItem(x);selectOptions(itemSelect,board(),linkedName);itemSelect.value=[...itemSelect.options].some(o=>o.value===linkedName)?linkedName:'';itemSelect.disabled=false}};
+const originalEditItem=editItem;editItem=function(x=null,insertTarget=null){if(x&&x.utCourse&&!x.utCourseId){const c=read().find(c=>norm(c.name)===norm(x.utCourse));if(c){const entries=itemResourceEntries(x),ids=[];for(const entry of entries){const match=c.materials?.find(m=>keyOf(m)===keyOf(entry.resource));if(match){ids.push(match.id);if(entry.attachment){entry.attachment.utCourseId=c.id;entry.attachment.utCourse=c.name;entry.attachment.utResourceId=match.id}}}x.utCourseId=c.id;if(ids.length){x.utResourceIds=ids;if(ids.length===1)x.utResourceId=ids[0]}save()}}originalEditItem(x,insertTarget);if(itemSelect){const linkedName=linkedCourseNameForItem(x);selectOptions(itemSelect,board(),linkedName);itemSelect.value=[...itemSelect.options].some(o=>o.value===linkedName)?linkedName:'';itemSelect.disabled=false}};
 const originalEditWidget=editWidget;editWidget=function(w){originalEditWidget(w);if(widgetSelect){const can=['youtube','geogebra','message','notes'].includes(w.type);widgetSelect.closest('.field').classList.toggle('hidden',!can);const linkedName=linkedCourseNameForWidget(w);selectOptions(widgetSelect,board(),linkedName);widgetSelect.value=[...widgetSelect.options].some(o=>o.value===linkedName)?linkedName:''}};
 window.utResourceSaveItem=(it,b)=>{
  if(!itemSelect)return;

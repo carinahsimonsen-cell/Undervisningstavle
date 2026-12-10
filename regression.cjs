@@ -18,6 +18,8 @@ function part(source,start,end){const i=source.indexOf(start);assert(i>=0,'Mangl
 // skal disse afgrænsninger opdateres, ikke erstattes med kopier af funktionerne.
 const pieces=[
  part(html,'function utEmptyState(){','function utTagNorm'),
+ part(html,'let utAgendaInsertTarget=null;','function utAppendAgendaGap'),
+ part(html,'function utAgendaLetter','function utAgendaLinkedFrom'),
  part(html,'function save(){','function monday'),
  part(html,'function iso(d){','function isoWeekNumber'),
  part(html,'function utItemModes(item){','let utWorkModesDraft='),
@@ -59,6 +61,10 @@ const run=code=>vm.runInContext(code,context,{timeout:3000});
 const cal=code=>vm.runInContext(code,calContext,{timeout:3000});
 (async()=>{
  await test('Alle interne scripts kan parses',()=>{assert(scripts.length>0);for(let i=0;i<scripts.length;i++){if(/type\s*=\s*["']module/.test(scripts[i][1])){const r=spawnSync(process.execPath,['--input-type=module','--check'],{input:scripts[i][2],encoding:'utf8'});assert.equal(r.status,0,r.stderr);}else new vm.Script(scripts[i][2],{filename:'index-script-'+(i+1)+'.js'});}});
+ await test('Indsæt programpunkt først, i midten, omkring pause og nederst med korrekt nummerering',()=>run(`reset();{const b=fixture(),a={id:'a',status:'done'},p={id:'p',type:'pause'},z={id:'z',status:'open'};b.items=[a,p,z];const t=id=>({boardId:b.id,beforeId:id});utInsertAgendaItem(b,{id:'first'},t('a'));utInsertAgendaItem(b,{id:'mid'},t('p'));utInsertAgendaItem(b,{id:'afterPause'},t('z'));utInsertAgendaItem(b,{id:'last'},null);assert.equal(b.items.map(x=>x.id).join(','),'first,a,mid,p,afterPause,z,last');assert.equal(utAgendaNumbering(b.items).join(','),'1,2,3,,4,5,6');assert.equal(a.status,'done');assert.equal(z.status,'open');}`));
+ await test('Indsæt: stabilt anker, forkert tavle og manglende anker afvises',()=>run(`reset();{const b=fixture();b.items=[{id:'a'},{id:'b'},{id:'c'}];const target={boardId:b.id,beforeId:'b'};b.items.unshift(b.items.pop());assert.equal(utInsertAgendaItem(b,{id:'new'},target).index,2);assert.equal(b.items.map(x=>x.id).join(','),'c,a,new,b');assert.equal(utInsertAgendaItem(b,{id:'bad'},{boardId:'other',beforeId:'b'}),null);assert.equal(utInsertAgendaItem(b,{id:'bad'},{boardId:b.id,beforeId:'missing'}),null);assert.equal(b.items.length,4);}`));
+ await test('Indsæt: kobling kræver samtykke og kan gendannes ved gemmefejl',()=>run(`reset();{const b=fixture(),a={id:'a',utLinkedNext:true,utLinkedNextText:'og derefter'},z={id:'z',utLinkedNext:true},last={id:'last'};b.items=[a,z,last];const target={boardId:b.id,beforeId:'z'};assert.equal(utInsertAgendaItem(b,{id:'new'},target),null);assert.equal(a.utLinkedNext,true);const ins=utInsertAgendaItem(b,{id:'new'},target,true);assert.equal(a.utLinkedNext,false);assert.equal(z.utLinkedNext,true);assert.equal(utAgendaNumbering(b.items).join(','),'1,2,3,3a');ins.undo();assert.equal(a.utLinkedNext,true);assert.equal(a.utLinkedNextText,'og derefter');assert.equal(b.items.map(x=>x.id).join(','),'a,z,last');}`));
+ await test('Indsæt: redigeringsknapper og gemmevej bruger korrekt punkt og tavle',()=>{assert(html.includes('if(!viewing)utAppendAgendaGap(b,i)'));assert(html.includes('editItem(null,{boardId:b.id,beforeId:next.id})'));assert(html.includes('originalEdit(x,insertTarget)'));assert(html.includes('originalEditItem(x,insertTarget)'));assert(html.includes('utInsertAgendaItem(src,savedItem,insertTarget,allowUnlink)'));assert(html.includes('if(insertion)insertion.undo()'));assert(html.includes('utResourceSaveItem?.(savedItem,src)'));assert(html.includes('newItem.onclick=()=>editItem()'));});
  await test('Beskrivelse: én listevælger med punkter og tal, øvrige tekstfelter uændrede',()=>{
   const element=tag=>({tag,children:[],options:[],append(x){this.children.push(x)},add(x){this.options.push(x)},setAttribute(){},classList:{add(){}}});
   const editor={},other={},bar=element('bar'),otherBar=element('bar'),calls=[];
