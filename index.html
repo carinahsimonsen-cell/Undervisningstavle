@@ -3141,21 +3141,21 @@ function utBrainbreakEdit(item=null,target=null){
 function utRunAgendaBrainbreak(item){
  const lib=window.UTBrainbreak;if(!lib){alert('Brainbreakbiblioteket mangler.');return}const c=lib.config(item.utBrainbreak);if(c.kind==='wordle'){utOpenBrainbreak(UT_BRAINBREAKS[0]);return}utOpenBrainbreakLibrary(c)
 }
-function utOpenBrainbreakLibrary(c){
- if(document.getElementById('utBrainbreakOverlay'))return;const lib=window.UTBrainbreak,{el,btn}=lib,previous=document.activeElement;const layer=el('div','ut-bb-overlay');layer.id='utBrainbreakOverlay';layer.setAttribute('role','dialog');layer.setAttribute('aria-modal','true');layer.setAttribute('aria-label','Brainbreaks');const top=el('div','ut-bb-top'),content=el('div','ut-bb-content');let cleanup=null;function close(){cleanup?.();layer.remove();try{previous?.focus()}catch{}}top.append(el('strong','','🧠 Brainbreaks'),btn('← Tilbage til tavlen',close));layer.append(top,content);const fullscreen=document.fullscreenElement;((fullscreen&&fullscreen!==document.documentElement)?fullscreen:document.body).append(layer);
- function home(){cleanup?.();cleanup=null;content.replaceChildren();cleanup=window.UTBrainbreakLinks.render(content,{onBuiltin:kind=>choose(kind),onChoose:v=>choose('external',v)})}
- function choose(kind,chosen=null){cleanup?.();cleanup=null;if(kind==='wordle'){close();utOpenBrainbreak(UT_BRAINBREAKS[0]);return}content.replaceChildren();if(c.kind==='choose')content.append(btn('← Alle brainbreaks',home));const host=el('div');content.append(host);function catalogue(){cleanup?.();cleanup=null;host.replaceChildren();if(kind==='external'&&c.kind==='choose'){home();return}cleanup=kind==='external'?window.UTBrainbreakLinks.render(host,{onChoose:play}):lib.renderCatalog(host,{kind,onChoose:play})}function play(v,cyclePool=[]){cleanup?.();cleanup=null;if(kind==='external')window.UTBrainbreakLinks.play(host,v,catalogue);else lib.playVideo(host,v,catalogue,cyclePool)}if(chosen)play(chosen);else if(c.kind===kind&&(c.video||c.link))play(c.video||c.link);else catalogue()}
+function utOpenBrainbreakLibrary(c,{standalone=false}={}){
+ if(document.getElementById('utBrainbreakOverlay'))return;const lib=window.UTBrainbreak;if(!lib||!window.UTBrainbreakLinks){alert('Brainbreakbiblioteket mangler. Kontrollér installationsfilerne.');return}const {el,btn}=lib,previous=standalone?(document.getElementById('utOverviewBtn')||document.activeElement):document.activeElement;const layer=el('div','ut-bb-overlay');layer.id='utBrainbreakOverlay';layer.setAttribute('role','dialog');layer.setAttribute('aria-modal','true');layer.setAttribute('aria-label','Brainbreaks');const top=el('div','ut-bb-top'),content=el('div','ut-bb-content');let cleanup=null;function close(){cleanup?.();layer.remove();try{previous?.focus()}catch{}}top.append(el('strong','','🧠 Brainbreaks'),btn(standalone?'✕ Luk bibliotek':'← Tilbage til tavlen',close));layer.append(top,content);const fullscreen=document.fullscreenElement;((fullscreen&&fullscreen!==document.documentElement)?fullscreen:document.body).append(layer);
+ function home(){cleanup?.();cleanup=null;content.replaceChildren();cleanup=window.UTBrainbreakLinks.render(content,{planning:standalone,preview:standalone,onBuiltin:kind=>choose(kind),onChoose:v=>choose('external',v)})}
+ function choose(kind,chosen=null){cleanup?.();cleanup=null;if(kind==='wordle'){close();if(standalone)utOpenBrainbreak(UT_BRAINBREAKS[0],{standalone:true,onClose:()=>utOpenBrainbreakLibrary(c,{standalone:true})});else utOpenBrainbreak(UT_BRAINBREAKS[0]);return}content.replaceChildren();if(c.kind==='choose')content.append(btn('← Alle brainbreaks',home));const host=el('div');content.append(host);function catalogue(){cleanup?.();cleanup=null;host.replaceChildren();if(kind==='external'&&c.kind==='choose'){home();return}cleanup=kind==='external'?window.UTBrainbreakLinks.render(host,{onChoose:play}):lib.renderCatalog(host,{kind,onChoose:play})}function play(v,cyclePool=[]){cleanup?.();cleanup=null;if(kind==='external')window.UTBrainbreakLinks.play(host,v,catalogue);else lib.playVideo(host,v,catalogue,cyclePool)}if(chosen)play(chosen);else if(c.kind===kind&&(c.video||c.link))play(c.video||c.link);else catalogue()}
 
  if(c.kind==='choose')home();else choose(c.kind);
 }
 // Fallback for older backups where migration could not be saved: visible only when editing.
 function utBrainbreakWidget(w){const lib=window.UTBrainbreak,wrap=document.createElement('div');wrap.className='editonly';wrap.textContent='Tidligere brainbreak. Åbn tavlen igen for at flytte den til dagsordenen.';return wrap}
 function utBrainbreakPick(){utBrainbreakEdit()}
-function utOpenBrainbreak(game){
+function utOpenBrainbreak(game,{standalone=false,onClose=null}={}){
  if(document.getElementById('utBrainbreakOverlay'))return;const layer=document.createElement('div');layer.id='utBrainbreakOverlay';layer.setAttribute('role','dialog');layer.setAttribute('aria-modal','true');layer.setAttribute('aria-label',game.title);layer.style.cssText='position:fixed;inset:0;z-index:2147483640;background:#eef1ed;display:flex;flex-direction:column;';
- const previous=document.activeElement;const top=document.createElement('div');top.style.cssText='display:flex;align-items:center;justify-content:space-between;padding:6px 14px;gap:8px;background:#fffefa;border-bottom:1px solid #d5dbd5;flex-shrink:0;color:#202621';const label=document.createElement('strong');label.textContent='🧠 Brainbreaks';const close=document.createElement('button');close.type='button';close.className='btn';close.textContent='← Tilbage til tavlen';top.append(label,close);
- const frame=document.createElement('iframe');frame.title=game.title;frame.allowFullscreen=true;frame.setAttribute('allowfullscreen','');frame.style.cssText='width:100%;flex:1;min-height:0;border:0;background:#eef1ed';const url=new URL(game.file,location.href);url.searchParams.set('lang',boardLanguage(board()));frame.src=url.href;
- function dismiss(){try{if(frame.contentWindow?.utWordleHasProgress?.()&&!confirm('Afslut brainbreak? Det igangværende spil og point nulstilles. Ordhistorikken bevares.'))return}catch{}layer.remove();try{previous?.focus()}catch{}}
+ const previous=document.activeElement;const top=document.createElement('div');top.style.cssText='display:flex;align-items:center;justify-content:space-between;padding:6px 14px;gap:8px;background:#fffefa;border-bottom:1px solid #d5dbd5;flex-shrink:0;color:#202621';const label=document.createElement('strong');label.textContent='🧠 Brainbreaks';const close=document.createElement('button');close.type='button';close.className='btn';close.textContent=standalone?'← Tilbage til biblioteket':'← Tilbage til tavlen';top.append(label,close);
+ const frame=document.createElement('iframe');frame.title=game.title;frame.allowFullscreen=true;frame.setAttribute('allowfullscreen','');frame.style.cssText='width:100%;flex:1;min-height:0;border:0;background:#eef1ed';const url=new URL(game.file,location.href);url.searchParams.set('lang',standalone?'da':boardLanguage(board()));frame.src=url.href;
+ function dismiss(){try{if(frame.contentWindow?.utWordleHasProgress?.()&&!confirm('Afslut brainbreak? Det igangværende spil og point nulstilles. Ordhistorikken bevares.'))return}catch{}layer.remove();try{previous?.focus()}catch{}onClose?.()}
  close.onclick=dismiss;layer.append(top,frame);const fullscreen=document.fullscreenElement;((fullscreen&&fullscreen!==document.documentElement)?fullscreen:document.body).append(layer);frame.addEventListener('load',()=>{try{frame.contentWindow.focus()}catch{}});close.focus();
 }
 function renderWidgets(){widgets.innerHTML="";let b=board();workspace.classList.toggle("noWidgets",!b.widgets.some(w=>w.type!=='groups'&&w.type!=='brainbreak'&&!(w.utAutoAgendaTimer&&!document.body.classList.contains('viewing'))) && birthdayBanner.classList.contains("hidden"));b.widgets.forEach(w=>{if(w.type==="groups"||w.type==="brainbreak"||(w.utAutoAgendaTimer&&!document.body.classList.contains('viewing')))return;let box=document.createElement("section");box.className="widget ut-widget-"+(w.type||"generic");if(w.type==="timer"&&w.utAutoAgendaTimer)box.classList.add("ut-auto-agenda-timer");let hd=document.createElement("div");hd.className="whead";let ha=document.createElement("span");ha.className="handle editonly";ha.textContent="☰";hd.append(ha);let h=document.createElement("h3");h.textContent=displayWidgetTitle(w);hd.append(h);
@@ -5680,7 +5680,7 @@ const tagInput=document.getElementById('tagPickerInput');if(tagInput){const labe
     ['Opret og planlæg en tavle', `
       <p>Når du åbner Undervisningstavlen, starter du i ugeskemaet. Herfra opretter du tavler til dine lektioner.</p><p>Under <strong>⚙️ Mere → 👥 Klasser</strong> kan du registrere de fag, du har hver klasse i. Har en klasse kun ét fag, vælges det automatisk ved en ny tavle; har den flere, bruges de som relevante forslag.</p>
 
-      <h4>Forsiden</h4><p>De daglige funktioner <strong>📅 Årsoversigt</strong> og <strong>📁 Mine forløb</strong> står fast fremme. <strong>❔ Hjælp</strong> er synlig i en kompakt knap. Sjældnere opsætning som <strong>Klasser</strong>, <strong>Ringetider</strong>, <strong>Kopiér ugeplan</strong> og <strong>Sikkerhedskopi</strong> findes under <strong>⚙️ Mere</strong>.</p>
+      <h4>Forsiden</h4><p>Under <strong>Oversigter</strong> finder du <strong>📅 Årsoversigt</strong>, <strong>📁 Mine forløb</strong> og <strong>🧠 Brainbreakbibliotek</strong>. Her kan du administrere og afprøve brainbreaks uden at åbne en tavle. <strong>❔ Hjælp</strong> er synlig i en kompakt knap. Sjældnere opsætning som <strong>Klasser</strong>, <strong>Ringetider</strong>, <strong>Kopiér ugeplan</strong> og <strong>Sikkerhedskopi</strong> findes under <strong>⚙️ Mere</strong>.</p>
 
       <h4>Opret en tavle</h4>
       <ol>
@@ -6110,9 +6110,22 @@ utSyncAllBoardCourseTags();
   open.onclick=e=>{e.stopPropagation();const on=menu.classList.toggle('open');open.setAttribute('aria-expanded',String(on))};
   menu.onclick=e=>{if(e.target.closest('button'))menu.classList.remove('open')};
   document.addEventListener('pointerdown',e=>{if(!more.contains(e.target))menu.classList.remove('open')});
-  // Primære knapper i fast rækkefølge: årsoversigt, Mine forløb, hjælp, Mere.
+  // Saml oversigterne uden at ændre deres eksisterende klikfunktioner.
+  const over=document.createElement('div');over.className='ut-more-wrap';over.id='utOverviewWrap';
+  const overBtn=document.createElement('button');overBtn.type='button';overBtn.className='btn';overBtn.id='utOverviewBtn';overBtn.textContent='Oversigter';overBtn.setAttribute('aria-expanded','false');overBtn.setAttribute('aria-controls','utOverviewMenu');
+  const overMenu=document.createElement('div');overMenu.className='ut-more-menu';overMenu.id='utOverviewMenu';
   const year=document.getElementById('yearOverviewBtn'),courses=document.getElementById('utCoursesBtn');
-  if(year)nav.insertBefore(year,more);if(courses)nav.insertBefore(courses,more);if(help)nav.insertBefore(help,more);
+  if(year)overMenu.append(year);if(courses)overMenu.append(courses);
+  const brain=document.createElement('button');brain.type='button';brain.className='btn';brain.id='utHomeBrainbreakLibrary';brain.textContent='🧠 Brainbreakbibliotek';
+  brain.onclick=()=>utOpenBrainbreakLibrary({kind:'choose'},{standalone:true});overMenu.append(brain);
+  over.append(overBtn,overMenu);nav.insertBefore(over,more);if(help)nav.insertBefore(help,more);
+  function closeOver(){overMenu.classList.remove('open');overBtn.setAttribute('aria-expanded','false')}
+  function closeMore(){menu.classList.remove('open');open.setAttribute('aria-expanded','false')}
+  overBtn.onclick=e=>{e.stopPropagation();const next=!overMenu.classList.contains('open');closeMore();overMenu.classList.toggle('open',next);overBtn.setAttribute('aria-expanded',String(next))};
+  overMenu.onclick=e=>{if(e.target.closest('button'))closeOver()};
+  open.addEventListener('click',closeOver);menu.addEventListener('click',()=>{if(!menu.classList.contains('open'))closeMore()});
+  document.addEventListener('pointerdown',e=>{if(!over.contains(e.target))closeOver();if(!more.contains(e.target))closeMore()});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(overMenu.classList.contains('open')){closeOver();overBtn.focus()}if(menu.classList.contains('open')){closeMore();open.focus()}}});
 })();
 </script>
 
