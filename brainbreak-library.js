@@ -1,7 +1,7 @@
 /* Brainbreaks: separate, reusable catalog, preferences and video controls. */
 (function(root){'use strict';
 const KEY='undervisningstavle.brainbreak.library.v1';
-const games=[{id:'wordle',title:'Klasse-Wordle',description:'Ordgætning · 1–8 hold',icon:'🔤',file:'brainbreak-wordle.html'},{id:'dance',title:'Just Dance',description:'Dans og bevægelse',icon:'💃'},{id:'youtube',title:'YouTube-video',description:'Vælg din egen video',icon:'▶️'}];
+const games=[{id:'wordle',title:'Klasse-Wordle',description:'Ordgætning · 1–8 hold',icon:'🔤',file:'brainbreak-wordle.html'},{id:'dance',title:'Just Dance',description:'Dans og bevægelse',icon:'💃'},{id:'youtube',title:'YouTube-video',description:'Vælg din egen video',icon:'▶️'},{id:'external',title:'Brainbreaks med link',description:'Fælles bibliotek og mine brainbreaks',icon:'🔗'}];
 const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{11}$/.test(id);
 function videoId(value){try{const u=new URL(String(value).trim());if(!['https:','http:'].includes(u.protocol)||u.username||u.password)return '';let id='';if(u.hostname==='youtu.be')id=u.pathname.split('/')[1];else if(['youtube.com','www.youtube.com','m.youtube.com','www.youtube-nocookie.com','youtube-nocookie.com'].includes(u.hostname)){const [,kind,part]=u.pathname.split('/');id=kind==='watch'?u.searchParams.get('v'):['embed','shorts','live'].includes(kind)?part:''}return validId(id)?id:''}catch{return ''}}
 function fresh(){return {favorites:[],played:{},used:[],custom:[],sound:true}}
@@ -12,7 +12,7 @@ function filtered(pool,prefs,opts={}){const query=String(opts.query||'').toLocal
 function drawPool(pool,played,exclude=''){const unused=pool.filter(v=>!Object.hasOwn(played,v.id));const eligible=unused.length?unused:pool;return eligible.length>1?eligible.filter(v=>v.id!==exclude):eligible}
 function markPlayed(p,id,cyclePool=[]){const used=new Set(p.used||[]);if(cyclePool.length&&cyclePool.every(x=>used.has(x)))for(const x of cyclePool)used.delete(x);used.add(id);p.used=[...used];p.played[id]=Date.now()}
 function pick(pool,played,exclude='',random=Math.random){const p=drawPool(pool,played,exclude);return p.length?p[Math.min(p.length-1,Math.floor(random()*p.length))]:null}
-function config(v){const type=['wordle','dance','youtube','choose'].includes(v?.kind)?v.kind:'choose';return {kind:type,video:cleanVideo(v?.video),minutes:Number.isInteger(+v?.minutes)&&+v.minutes>0&&+v.minutes<=180?+v.minutes:null}}
+function config(v){const type=['wordle','dance','youtube','external','choose'].includes(v?.kind)?v.kind:'choose';const result={kind:type,video:cleanVideo(v?.video),minutes:Number.isInteger(+v?.minutes)&&+v.minutes>0&&+v.minutes<=180?+v.minutes:null};if(type==='external')result.link=(root.UTBrainbreakLinks||(typeof module==='object'?require('./brainbreak-links.js'):null))?.clean(v?.link,root.location?.origin)||null;return result}
 function agendaData(v){const c=config(v);return {type:'pause',title:'Brainbreak',pauseMode:'duration',pauseMinutes:c.minutes,pauseStart:'',pauseEnd:'',pauseText:'',utBrainbreak:c}}
 function migrate(b,uid){const old=(b.widgets||[]).filter(w=>w.type==='brainbreak'&&w.brainbreakId==='wordle');if(!old.length)return false;for(const w of old){b.items.push({id:uid(),...agendaData({kind:'wordle'}),status:'open'});}b.widgets=b.widgets.filter(w=>!old.includes(w));return true}
 const api={KEY,games,validId,videoId,cleanVideo,fresh,read,catalog,filtered,pick,drawPool,markPlayed,config,agendaData,migrate};
