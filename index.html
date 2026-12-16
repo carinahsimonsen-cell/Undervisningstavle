@@ -744,6 +744,15 @@ body.viewing .agenda .item.ut-linked-active .meta .ut-time-chip{font-size:clamp(
 #scheduleView .weeknav{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;min-width:0}
 #scheduleView .weektitle{min-width:0}
 #scheduleView .ut-help-compact{padding:8px 10px;min-width:auto}
+#utUpcomingChanges[hidden]{display:none!important}
+#utUpcomingChanges{margin:0 0 16px;padding:12px 14px;border:1px solid #e3ce94;border-radius:12px;background:#fff9e8;color:#57471e}
+#utUpcomingChanges h2{font-size:15px;margin:0 0 6px}
+.ut-upcoming-row{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:6px 0}
+.ut-upcoming-row+.ut-upcoming-row{border-top:1px solid #eadfbd}
+.ut-upcoming-copy{flex:1 1 260px;min-width:0;overflow-wrap:anywhere;font-size:14px;line-height:1.4}
+.ut-upcoming-copy strong{display:block;color:#57471e}
+.ut-upcoming-actions{display:flex;gap:6px;flex-wrap:wrap}
+.ut-upcoming-actions .btn{font-size:13px;padding:6px 10px;min-height:0}
 .ut-more-wrap{position:relative;display:inline-flex}
 .ut-more-menu{position:absolute;right:0;top:calc(100% + 7px);z-index:1000;display:none;min-width:230px;padding:7px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.16)}
 .ut-more-menu.open{display:grid;gap:5px}
@@ -1282,6 +1291,7 @@ body.viewing #boardView .agenda .item.ut-fit-text .desc{font-size:var(--ut-fit-d
 <body>
 <section id="scheduleView">
  <div class="apphead"><div class="brand">Undervisningstavle</div><div class="weeknav"><button class="btn" id="prevWeek">‹</button><div class="weektitle" id="weekTitle"></div><button class="btn" id="nextWeek">›</button><button class="btn" id="todayWeek">Denne uge</button><button class="btn" id="yearOverviewBtn" type="button">📅 Årsoversigt</button><button class="btn" id="utHomeStudentCalendar" type="button" title="Åbn elevkalenderen og administrer dine opslag">📚 Elevkalender</button><button class="btn" id="classesBtn" type="button">👥 Klasser</button><button class="btn" id="scheduleSettings" type="button">⚙️ Ringetider</button></div></div>
+ <section id="utUpcomingChanges" aria-label="Kommende skift" hidden></section>
  <div class="schedule" id="schedule"></div>
 </section>
 
@@ -1639,7 +1649,48 @@ function utRefreshBoardNameFields(kind){const isCreate=kind==='create',classEl=i
 function utApplyClassSubjectSuggestions(kind){const isCreate=kind==='create',classEl=isCreate?createClass:editBoardClass,subjectEl=isCreate?createSubject:editBoardSubject,subjects=utClassSubjects(classEl.value),list=document.getElementById('subjectSuggestions');if(list){const defaults=['Dansk','Engelsk','Tysk','Historie','Samfundsfag','Kristendomskundskab','Matematik','Naturfag','Idræt','Billedkunst'];const vals=[...new Set([...subjects,...defaults])];list.replaceChildren(...vals.map(v=>new Option(v)))}if(subjects.length===1&&!String(subjectEl.value||'').trim())subjectEl.value=subjects[0];subjectEl.placeholder=subjects.length>1?'Fx '+subjects.join(', '):'Vælg eller skriv fag';utRefreshBoardNameFields(kind)}
 function utRenderBoardTopic(){const b=board(),box=document.getElementById('boardTopic'),label=document.getElementById('boardTopicLabel'),vals=document.getElementById('boardTopicValues');if(!b||!box||!label||!vals)return;const topics=utVisibleTopics(b);box.classList.toggle('hidden',!topics.length);label.textContent=utTopicLabel(b)+':';vals.replaceChildren(...topics.map(t=>{const x=document.createElement('span');x.className='ut-board-topic-pill';x.textContent=t;return x}));box.title=document.body.classList.contains('viewing')?'':boardText('Klik for at vælge dagens emne','Click to choose today’s topic','Klicken, um das Thema des Tages zu wählen',b)}
 function utOpenTopicPicker(){if(document.body.classList.contains('viewing'))return;const b=board();if(!b)return;document.getElementById('utTopicPicker')?.remove();const available=[...new Map(utCourseNamesOnBoard(b).map(n=>[tagKey(n),n])).values()];if(!available.length){alert('Der er endnu ingen Mine forløb-koblinger på tavlens programpunkter.');return}const pick=document.createElement('div');pick.id='utTopicPicker';pick.className='ut-topic-picker';const r=document.getElementById('boardTopic').getBoundingClientRect();pick.style.top=Math.min(r.bottom+7,window.innerHeight-400)+'px';pick.style.left=Math.max(12,Math.min(r.left,window.innerWidth-402))+'px';const h=document.createElement('h3');h.textContent='Dagens emne';const sub=document.createElement('p');sub.className='sub';sub.textContent='Automatisk vælger ét emne. Du kan overstyre og vælge flere.';const auto=document.createElement('label');auto.className='ut-topic-choice ut-topic-auto';const ar=document.createElement('input');ar.type='radio';ar.name='utTopicMode';ar.checked=b.utTopicMode!=='manual';auto.append(ar,document.createTextNode(' Automatisk · '+(utAutomaticTopic(b)[0]||'intet forslag')));ar.onchange=()=>{b.utTopicMode='auto';b.utVisibleTopics=[];save();utRenderBoardTopic();pick.remove()};pick.append(h,sub,auto);const manualSet=new Set((b.utTopicMode==='manual'?b.utVisibleTopics:utAutomaticTopic(b)).map(tagKey));for(const name of available){const lab=document.createElement('label');lab.className='ut-topic-choice';const cb=document.createElement('input');cb.type='checkbox';cb.checked=manualSet.has(tagKey(name));lab.append(cb,document.createTextNode(' '+name));cb.onchange=()=>{let selected=[...pick.querySelectorAll('.ut-topic-choice input[type=checkbox]:checked')].map(x=>x.parentElement.textContent.trim());if(!selected.length){b.utTopicMode='auto';b.utVisibleTopics=[]}else{b.utTopicMode='manual';b.utVisibleTopics=selected}save();utRenderBoardTopic();};pick.append(lab)}const close=document.createElement('button');close.className='btn';close.type='button';close.textContent='Luk';close.style.marginTop='10px';close.onclick=()=>pick.remove();pick.append(close);document.body.append(pick);setTimeout(()=>document.addEventListener('pointerdown',function off(e){if(!pick.contains(e.target)&&!document.getElementById('boardTopic')?.contains(e.target)){pick.remove();document.removeEventListener('pointerdown',off)}},true),0)}
+// Reminders for approved dates, including the start day, independent of the displayed week.
+function utUpcomingChanges(data,date){
+ const dayNumber=value=>{if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return NaN;const ms=Date.parse(value+'T00:00:00Z');return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===value?ms/86400000:NaN};
+ const now=dayNumber(date),out=[];if(!Number.isFinite(now))return out;
+ const handled=data?.utHandledChanges||{};
+ const add=(item,ids)=>{item.key=JSON.stringify([item.type,item.classId,...ids,item.date]);if(!Object.hasOwn(handled,item.key))out.push(item)};
+ for(const c of data?.classes||[]){
+  for(const set of data.savedGroupSets?.[c.id]||[]){
+   if(set.utArchivedFrom)continue;
+   for(const v of set.utVersions||[]){const start=dayNumber(v.from),days=start-now;if(days>=0&&days<=7)add({type:'groups',classId:c.id,className:c.name,name:v.name||set.name,date:v.from,days,set,version:v},[set.id||set.name,v.id||v.name])}
+  }
+  for(const p of data.utSeating?.[c.id]?.plans||[]){
+   const start=dayNumber(p.started),days=start-now;
+   if(days>=0&&days<=7)add({type:'seating',classId:c.id,className:c.name,name:p.name||'Bordplan',date:p.started,days,plan:p},[p.id||p.name]);
+  }
+ }
+ return out.sort((a,b)=>a.date.localeCompare(b.date)||String(a.className).localeCompare(String(b.className),'da')||a.type.localeCompare(b.type)||String(a.name).localeCompare(String(b.name),'da'));
+}
+function utHandleUpcomingChange(item){
+ const previous=state.utHandledChanges;const date=iso(new Date());
+ const next=Object.fromEntries(Object.entries(previous||{}).filter(([,start])=>typeof start==='string'&&start>=date));
+ next[item.key]=item.date;state.utHandledChanges=next;
+ try{save()}catch(e){if(previous===undefined)delete state.utHandledChanges;else state.utHandledChanges=previous;return false}
+ utRenderUpcomingChanges();return true;
+}
+function utRenderUpcomingChanges(){
+ const host=document.getElementById('utUpcomingChanges');if(!host)return;
+ const rows=utUpcomingChanges(state,iso(new Date()));host.replaceChildren();host.hidden=!rows.length;if(!rows.length)return;
+ const heading=document.createElement('h2');heading.textContent='🔔 Kommende skift – husk at udskrive';host.append(heading);
+ for(const item of rows){
+  const row=document.createElement('div');row.className='ut-upcoming-row';const copy=document.createElement('div');copy.className='ut-upcoming-copy';
+  const title=document.createElement('strong');title.textContent=(item.type==='groups'?'👥 ':'🪑 ')+item.className+' · '+item.name;
+  const detail=document.createElement('span');detail.textContent='Gældende fra '+niceDate(item.date)+' · '+(item.days===0?'i dag':item.days===1?'i morgen':'om '+item.days+' dage');copy.append(title,detail);
+  const actions=document.createElement('div');actions.className='ut-upcoming-actions';const button=(text,fn)=>{const b=document.createElement('button');b.type='button';b.className='btn';b.textContent=text;b.onclick=fn;return b};
+  if(item.type==='groups')actions.append(button('🖨 Udskriv',()=>UTFixedGroups.print(item.version.groups,item.className+' · '+item.name,item.date,item.set.utColor)),button('Se inddelinger',()=>utManageGroupSets(item.classId)));
+  else actions.append(button('🖨 Udskriv',()=>UTSeatingPlan.printPlan(item.plan,item.className+' · '+item.name)),button('Se bordplaner',()=>utOpenSeating(item.classId)));
+  actions.append(button('✓ Håndteret',()=>utHandleUpcomingChange(item)));
+  row.append(copy,actions);host.append(row);
+ }
+}
 function renderSchedule(){
+ utRenderUpcomingChanges();
  schedule.innerHTML="";let end=new Date(weekStart);end.setDate(end.getDate()+4);weekTitle.textContent="Uge "+isoWeekNumber(weekStart)+" · "+fmtDate(weekStart)+" – "+fmtDate(end);
  let c=document.createElement("div");c.className="cell corner";schedule.append(c);
  const names=["Mandag","Tirsdag","Onsdag","Torsdag","Fredag"];
@@ -3179,11 +3230,11 @@ function utClassRuleList(type,cid){const fallback=type==='groups'?UTClassRules.l
 function utSaveClassRuleList(type,cid,list){const old=state.utClassRules;state.utClassRules=UTClassRules.write(old,type,cid,list);try{save();return true}catch(e){state.utClassRules=old;return false}}
 function utManageClassRules(type,c,onChange=()=>{}){const names=(c.students||[]).map(x=>typeof x==='string'?x:x.name).filter(Boolean);UTClassRules.manage({names,list:utClassRuleList(type,c.id),title:'Klasseregler · '+(type==='groups'?'faste inddelinger':'bordplaner')+' · '+c.name,seating:type==='seating',onSave:list=>{if(!utSaveClassRuleList(type,c.id,list))return false;onChange();return true}})}
 function utSeatingData(classId){return state.utSeating?.[classId]||null}
-function utOpenSeating(){
+function utOpenSeating(classId=null){
  if(!window.UTSeatingPlan)return alert('Bordplansmodulet mangler.');
  if(!state.classes.length)return alert('Opret først en klasse.');
  if(document.querySelector('.ut-seat-layer'))return;
- UTSeatingPlan.editor({classes:state.classes,getRules:cid=>utClassRuleList("seating",cid),saveRules:(cid,list)=>utSaveClassRuleList("seating",cid,list),getData:utSeatingData,getGroups:classId=>groupSetsForClass(classId),saveData:(classId,data)=>{const prev=state.utSeating;state.utSeating={...(prev||{}),[classId]:data};try{save();return true}catch(e){state.utSeating=prev;return false}},onGroups:(classId,name,groups)=>{const c=state.classes.find(x=>x.id===classId);if(!c)return;const existing=groupSetsForClass(c).find(x=>x.name.toLocaleLowerCase('da')===name.toLocaleLowerCase('da'));if(existing&&!confirm('Opret ny version af den eksisterende inddeling?'))return;const saved=utCommitFixedGroup(c,existing,{name,nameEn:existing?.nameEn||'',nameDe:existing?.nameDe||'',groups});if(saved)alert('Fast gruppeinddeling gemt.')},initialClass:board()?.classId});
+ UTSeatingPlan.editor({classes:state.classes,getRules:cid=>utClassRuleList("seating",cid),saveRules:(cid,list)=>utSaveClassRuleList("seating",cid,list),getData:utSeatingData,getGroups:classId=>groupSetsForClass(classId),saveData:(classId,data)=>{const prev=state.utSeating;state.utSeating={...(prev||{}),[classId]:data};try{save()}catch(e){state.utSeating=prev;return false}utRenderUpcomingChanges();return true},onGroups:(classId,name,groups)=>{const c=state.classes.find(x=>x.id===classId);if(!c)return;const existing=groupSetsForClass(c).find(x=>x.name.toLocaleLowerCase('da')===name.toLocaleLowerCase('da'));if(existing&&!confirm('Opret ny version af den eksisterende inddeling?'))return;const saved=utCommitFixedGroup(c,existing,{name,nameEn:existing?.nameEn||'',nameDe:existing?.nameDe||'',groups});if(saved)alert('Fast gruppeinddeling gemt.')},initialClass:classId||board()?.classId});
 }
 function utSeatPlan(w,b){if(!b?.classId||b.classId!==w.classId)return null;return utSeatingData(b.classId)?.plans?.find(p=>p.id===w.planId)||null}
 function utSeatVisible(w,b,viewing,active){return w.type!=='seating'||(!viewing||!!utSeatPlan(w,b)&&(!w.agendaItemId||b.items[active]?.id===w.agendaItemId&&b.items[active]?.status==='open'))}
@@ -3616,7 +3667,7 @@ function renderBirthdayRows(c){
  })
 }
 classForm.onsubmit=e=>{e.preventDefault();let names=classStudents.value.split(/\n/).map(x=>x.trim()).filter(Boolean),subjects=[...new Set(classSubjects.value.split(/\n|,/).map(x=>x.trim()).filter(Boolean))];if(editingClass){let c=state.classes.find(x=>x.id===editingClass),oldMap={};c.students.forEach(x=>{let n=typeof x==="string"?x:x.name;oldMap[n]=typeof x==="string"?{birthday:"",gender:""}:{birthday:x.birthday||"",gender:x.gender||""}});c.name=className.value.trim();c.subjects=subjects;c.students=names.map(n=>({name:n,birthday:oldMap[n]?.birthday||"",gender:oldMap[n]?.gender||""}))}else state.classes.push({id:uid(),name:className.value.trim(),subjects,students:names.map(n=>({name:n,birthday:"",gender:""}))});save();hide(classEditBack);renderSchedule()}
-deleteClass.onclick=()=>{if(confirm("Slet klassen? Tavlerne slettes ikke, men mister koblingen til klasselisten.")){state.classes=state.classes.filter(x=>x.id!==editingClass);state.boards.forEach(b=>{if(b.classId===editingClass){b.classId="";b.excluded=[]}});save();hide(classEditBack)}}
+deleteClass.onclick=()=>{if(confirm("Slet klassen? Tavlerne slettes ikke, men mister koblingen til klasselisten.")){state.classes=state.classes.filter(x=>x.id!==editingClass);state.boards.forEach(b=>{if(b.classId===editingClass){b.classId="";b.excluded=[]}});save();hide(classEditBack);utRenderUpcomingChanges()}}
 participantsBtn.onclick=()=>{if(!cls()){alert("Knyt først en klasse til tavlen via ✎ Tavle.");return}renderParticipants();show(participantsBack)}
 function renderParticipants(){participantPills.innerHTML="";let b=board(),ex=utDailyExcluded(b);cls().students.map(z=>typeof z==="string"?z:z.name).forEach(n=>{let x=document.createElement("button");x.className="pill "+(ex.includes(n)?"off":"");x.textContent=n;x.onclick=()=>{let next=[...utDailyExcluded(b)];if(next.includes(n))next=next.filter(z=>z!==n);else next.push(n);utSetDailyExcluded(next,b);syncAttendanceGroups();save();renderParticipants();renderWidgets()};participantPills.append(x)})}
 allParticipants.onclick=()=>{utSetDailyExcluded([],board());syncAttendanceGroups();save();renderParticipants();renderWidgets()}
@@ -3662,7 +3713,7 @@ function utCommitFixedGroup(c,existing,fields,from=UTFixedGroups.today(),proposa
  let next;try{next=UTFixedGroups.approve(actual,fields,from);if(proposalId)next=UTFixedGroups.removeProposal(next,proposalId)}catch(e){alert(e.message);return false}
  const list=actual?all.map(x=>x===actual?next:x):[...all,next];state.savedGroupSets={...(previous||{}),[c.id]:list};
  const changed=utSyncFixedGroupWidgets(c,actual,next);
- try{save()}catch(e){state.savedGroupSets=previous;utUndoFixedGroupWidgets(changed);return false}return next;
+ try{save()}catch(e){state.savedGroupSets=previous;utUndoFixedGroupWidgets(changed);return false}utRenderUpcomingChanges();return next;
 }
 function utSyncFixedGroupWidgets(c,old,next){const changed=[],id=next?.id||old?.id;for(const b of state.boards||[]){const date=b.date||UTFixedGroups.today();if(b.classId!==c.id||date<UTFixedGroups.today())continue;const effective=next&&(!next.utArchivedFrom||date<next.utArchivedFrom)?UTFixedGroups.atDate(next,date):null,prior=old?UTFixedGroups.atDate(old,date):null;if(JSON.stringify([prior?.name,prior?.groups])===JSON.stringify([effective?.name,effective?.groups]))continue;for(const w of b.widgets||[]){if(w.type!=='groups'||w.loadedSetId!==id)continue;changed.push([w,JSON.parse(JSON.stringify(w))]);const derived=!!w.utAgendaToken||!!w.utAgendaItemId;delete w.utAgendaToken;if(!derived){w.groupRoster=(effective?.groups||[]).map(g=>[...g]);w.groups=w.groupRoster.map(g=>[...g]);w.loadedSetName=effective?.name||'';w.utMeetings=[];w.utOutdoor=[];w.groupDrawn=[];w.groupCurrent=null;delete w.groupFingerprint;}}}return changed}
 function utUndoFixedGroupWidgets(changed){for(const [w,old] of changed){for(const k of Object.keys(w))delete w[k];Object.assign(w,old)}}
@@ -3677,7 +3728,7 @@ function utManageGroupSets(classRef=null){
  const content=document.createElement('div');content.className='ut-group-scroll';content.style.cssText='padding:18px;overflow:auto;display:block';
  const refresh=()=>{draw();if(board()&&boardView&&!boardView.classList.contains('hidden')){renderAgenda();renderWidgets();refreshOpenTimerSides()}};
  const commit=(set,fields,from=UTFixedGroups.today(),proposalId=null)=>{const next=utCommitFixedGroup(c,set,fields,from,proposalId);if(!next)return false;refresh();return true};
- const update=(set,next)=>{const old=state.savedGroupSets,all=old?.[c.id]||[];state.savedGroupSets={...(old||{}),[c.id]:set?all.map(x=>x.id===set.id?next:x).filter(Boolean):[...all,next]};const changed=utSyncFixedGroupWidgets(c,set,next);try{save()}catch(e){state.savedGroupSets=old;utUndoFixedGroupWidgets(changed);alert('Kunne ikke gemme ændringen.');return false}refresh();return true};
+ const update=(set,next)=>{const old=state.savedGroupSets,all=old?.[c.id]||[];state.savedGroupSets={...(old||{}),[c.id]:set?all.map(x=>x.id===set.id?next:x).filter(Boolean):[...all,next]};const changed=utSyncFixedGroupWidgets(c,set,next);try{save()}catch(e){state.savedGroupSets=old;utUndoFixedGroupWidgets(changed);alert('Kunne ikke gemme ændringen.');return false}utRenderUpcomingChanges();refresh();return true};
  const generate=(set,proposal=null)=>{if(!window.UTFixedGroups)return alert('Generatorens modul mangler.');const current=set&&(UTFixedGroups.atDate(set)||set);UTFixedGroups.editor({classData:c,getRules:()=>utClassRuleList("groups",c.id),saveRules:list=>utSaveClassRuleList("groups",c.id,list),set:current,sets:state.savedGroupSets?.[c.id]||[],seating:utSeatingData(c.id)?.plans||[],proposal,onSave:(fields,from,proposalId)=>commit(set,fields,from,proposalId),onDraft:(fields,status,proposalId)=>{if((state.savedGroupSets?.[c.id]||[]).some(x=>!x.utArchivedFrom&&x.id!==set?.id&&x.name.toLocaleLowerCase('da')===fields.name.toLocaleLowerCase('da'))){alert('Der findes allerede en inddeling med dette navn.');return false}return update(set,UTFixedGroups.saveProposal(set,fields,status,proposalId))}})};
  const prettyDate=date=>date?date.split('-').reverse().join('.'):'Dato ukendt';
  const draw=()=>{content.replaceChildren();const info=document.createElement('p');info.className='sub';info.textContent='Forbered nye inddelinger, og tag dem i brug nu eller på en valgt dato. Kun anvendte versioner tæller i historikken.';content.append(info);const tools=document.createElement('div');tools.className='toolrow';const sets=(state.savedGroupSets?.[c.id]||[]).filter(s=>!s.utArchivedFrom);tools.append(button('Klasseregler',()=>utManageClassRules('groups',c,refresh)),button('🔀 Generér ny inddeling',()=>generate(null),true),button('✏️ Opret manuelt',()=>openManualGroups({groups:[]},(groups,names)=>{if(names?.name)commit(null,{...names,groups})},null,allStudents,{mode:'createSet',sets})));content.append(tools);
@@ -4920,6 +4971,10 @@ makeToolbar(itDescBar,itDesc);makeToolbar(wTextBar,wText);
 document.addEventListener("pointerdown",e=>{if(!e.target.closest(".ut-emoji-wrap"))document.querySelectorAll(".ut-emoji-picker.open").forEach(x=>x.classList.remove("open"))});
 
 function clockNow(){clock.textContent=new Date().toLocaleTimeString("da-DK",{hour:"2-digit",minute:"2-digit"})}clockNow();setInterval(clockNow,1000);renderSchedule();
+let utReminderDate=iso(new Date());
+function utRefreshReminderDate(){const date=iso(new Date());if(date!==utReminderDate){utReminderDate=date;utRenderUpcomingChanges()}}
+setInterval(utRefreshReminderDate,60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)utRefreshReminderDate()});
 </script>
 <div id="pdfSlideOverlay" aria-hidden="true"><div class="withMain">
 <button id="pdfSlideClose" title="Luk slideshow (Esc)">✕ Luk</button>
@@ -5843,6 +5898,8 @@ const tagInput=document.getElementById('tagPickerInput');if(tagInput){const labe
       <p>Når du åbner Undervisningstavlen, starter du i ugeskemaet. Herfra opretter du tavler til dine lektioner.</p><p>Under <strong>⚙️ Mere → 👥 Klasser</strong> kan du registrere de fag, du har hver klasse i. Har en klasse kun ét fag, vælges det automatisk ved en ny tavle; har den flere, bruges de som relevante forslag.</p>
 
       <h4>Forsiden</h4><p>Under <strong>Oversigter</strong> finder du <strong>📅 Årsoversigt</strong>, <strong>📁 Mine forløb</strong> og <strong>🧠 Brainbreakbibliotek</strong>. Her kan du administrere og afprøve brainbreaks uden at åbne en tavle. <strong>❔ Hjælp</strong> er synlig i en kompakt knap. Sjældnere opsætning som <strong>Klasser</strong>, <strong>Ringetider</strong>, <strong>Kopiér ugeplan</strong> og <strong>Sikkerhedskopi</strong> findes under <strong>⚙️ Mere</strong>.</p>
+
+      <p>Godkendte inddelinger og bordplaner vises på forsiden fra syv dage før startdatoen til og med selve startdagen. Du kan udskrive direkte fra påmindelsen eller åbne klassens oversigt. Klik på Håndteret for at fjerne den før tid; udskrivning alene fjerner den ikke. Ellers forsvinder påmindelsen automatisk dagen efter startdatoen. Kladder og forslag uden godkendt dato vises ikke.</p>
 
       <h4>Opret en tavle</h4>
       <ol>
