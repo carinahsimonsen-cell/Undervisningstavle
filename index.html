@@ -1274,6 +1274,10 @@ body #boardView > .top,body.viewing #boardView > .top{background:transparent!imp
 .ut-preview-scene.ut-christmas-preview{padding-bottom:10px;height:auto;min-height:205px}
 .ut-theme-swatch.ut-christmas-preview{height:112px}
 </style>
+<style id="ut-agenda-adaptive-type">
+body.viewing #boardView .agenda .item.ut-fit-text .title{font-size:var(--ut-fit-title)!important}
+body.viewing #boardView .agenda .item.ut-fit-text .desc{font-size:var(--ut-fit-desc)!important;line-height:var(--ut-fit-leading,1.42)!important}
+</style>
 </head>
 <body>
 <section id="scheduleView">
@@ -3053,7 +3057,7 @@ function renderAgenda(){utRenderBoardTopic();syncAgendaTimer();const currentBoar
     agenda.append(arrow);
    }
   }
- });utScheduleAgendaTimerPosition();utRefreshLinkedWheels()}
+ });utScheduleAgendaTextFit();utScheduleAgendaTimerPosition();utRefreshLinkedWheels()}
 let utStudentDrawExcludeDraft=[];
 function utRenderStudentDrawPrepOptions(){
  const enabled=document.getElementById('utAgendaStudentDrawEnabled'),options=document.getElementById('utAgendaStudentDrawOptions'),list=document.getElementById('utAgendaStudentExcludeList');
@@ -3255,7 +3259,36 @@ function utEditWheel(w=null){
 function renderWidgets(){widgets.innerHTML="";let b=board();const viewing=document.body.classList.contains("viewing"),active=cur(),visible=w=>w.type!=="groups"&&w.type!=="brainbreak"&&!(w.utAutoAgendaTimer&&!viewing)&&utWheelVisible(w,b,viewing,active)&&utSeatVisible(w,b,viewing,active)&&utDistVisible(w,b,viewing,active);workspace.classList.toggle("noWidgets",!b.widgets.some(visible) && birthdayBanner.classList.contains("hidden"));b.widgets.forEach(w=>{if(!visible(w))return;let box=document.createElement("section");box.className="widget ut-widget-"+(w.type||"generic");if(w.type==="timer"&&w.utAutoAgendaTimer)box.classList.add("ut-auto-agenda-timer");if(w.type==="wheel"||w.type==="seating"||w.type==="distribution")box.dataset.wheelId=w.id;let hd=document.createElement("div");hd.className="whead";let ha=document.createElement("span");ha.className="handle editonly";ha.textContent="☰";hd.append(ha);let h=document.createElement("h3");h.textContent=displayWidgetTitle(w);hd.append(h);
  if(w.type!=="timer")hd.append(ib("✎","Redigér",()=>w.type==="distribution"?utEditDistribution(w):w.type==="seating"?utEditSeatWidget(w):w.type==="wheel"?utEditWheel(w):w.type==="brainbreak"?utBrainbreakPick(w):editWidget(w),"editonly"));hd.append(ib("×","Fjern",()=>{b.widgets=b.widgets.filter(x=>x.id!==w.id);save();renderWidgets()},"editonly"));box.append(hd);
  if(w.type==="distribution"){box.append(utDistWidget(w))}else if(w.type==="seating"){box.append(utSeatWidget(w))}else if(w.type==="wheel"){box.append(utWheelWidget(w))}else if(w.type==="groups"){box.classList.add("ut-groups-widget");box.append(groupsUI(w))}else if(w.type==="picker"){box.append(pickerUI(w))}else if(w.type==="notes"){let bar=document.createElement("div");bar.className="richbar";box.append(bar);let ta=document.createElement("div");ta.className="richedit notesrich";ta.contentEditable="true";ta.dataset.placeholder="Skriv på tavlen under undervisningen…";ta.innerHTML=w.text||"";ta.oninput=()=>{w.text=cleanRich(ta.innerHTML);save()};box.append(ta);makeToolbar(bar,ta)}else if(w.type==="message"){let tx=document.createElement("div");tx.className="wtext";tx.classList.add("richdisplay");tx.innerHTML=w.text||"";box.append(tx)}else if(w.type==="youtube"){let id=youtubeId(w.url||"");if(id){let wrap=document.createElement("div");wrap.style.cssText="position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden";let fr=document.createElement("iframe");fr.src="https://www.youtube-nocookie.com/embed/"+encodeURIComponent(id)+"?rel=0";fr.allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen";fr.allowFullscreen=true;fr.setAttribute("allowfullscreen","");fr.style.cssText="width:100%;height:100%;border:0;display:block";wrap.append(fr);box.append(wrap);let tr=document.createElement("div");tr.className="toolrow";tr.style.marginTop="9px";let big=document.createElement("button");big.className="btn";big.type="button";big.textContent="⛶ Vis stort";big.onclick=()=>{withTarget=w;openYouTubeVideo(w.url)};tr.append(big);box.append(tr)}else{let p=document.createElement("div");p.className="sub";p.textContent="Indsæt et gyldigt YouTube-link via Redigér.";box.append(p)}}else if(w.type==="geogebra"){let host=document.createElement("div");host.style.cssText="width:100%;height:360px;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden";box.append(host);let tr=document.createElement("div");tr.className="toolrow";tr.style.marginTop="9px";let big=document.createElement("button");big.className="btn";big.type="button";big.textContent="⛶ Vis stort";big.onclick=()=>openGeoGebraBig(w);tr.append(big);box.append(tr);loadGeoGebraInto(host,w)}else if(w.type==="brainbreak"){box.append(utBrainbreakWidget(w))}else box.append(timerUI());
- box.draggable=!document.body.classList.contains("viewing");box.ondragstart=()=>{dragWidget=w.id};box.ondragover=e=>e.preventDefault();box.ondrop=e=>{e.preventDefault();let f=b.widgets.findIndex(z=>z.id===dragWidget),to=b.widgets.findIndex(z=>z.id===w.id);if(f>=0&&to>=0&&f!==to){b.widgets.splice(to,0,b.widgets.splice(f,1)[0]);save();renderWidgets()}};widgets.append(box)});utScheduleAgendaTimerPosition()}
+ box.draggable=!document.body.classList.contains("viewing");box.ondragstart=()=>{dragWidget=w.id};box.ondragover=e=>e.preventDefault();box.ondrop=e=>{e.preventDefault();let f=b.widgets.findIndex(z=>z.id===dragWidget),to=b.widgets.findIndex(z=>z.id===w.id);if(f>=0&&to>=0&&f!==to){b.widgets.splice(to,0,b.widgets.splice(f,1)[0]);save();renderWidgets()}};widgets.append(box)});utScheduleAgendaTextFit();utScheduleAgendaTimerPosition()}
+// Fit only the active instruction, keeping the original typography for short tasks.
+function utFitAgendaText(){
+ const host=document.getElementById('boardView');
+ if(!host)return;
+ const cards=host.querySelectorAll('.agenda .item.current:not(.ut-pause-item),.agenda .item.ut-linked-active:not(.ut-pause-item)');
+ for(const card of cards){
+  card.classList.remove('ut-fit-text');
+  if(!document.body.classList.contains('viewing')||!card.offsetWidth)continue;
+  const title=card.querySelector('.title'),desc=card.querySelector('.desc');
+  if(!title||!desc||!desc.textContent.trim())continue;
+  const header=host.querySelector('.top'),garland=document.getElementById('utChristmasGarland');
+  const available=Math.max(180,window.innerHeight-(header?.offsetHeight||0)-(garland?.offsetHeight||0)-32);
+  if(card.offsetHeight<=available)continue;
+  const t=parseFloat(getComputedStyle(title).fontSize),d=parseFloat(getComputedStyle(desc).fontSize);
+  if(!Number.isFinite(t)||!Number.isFinite(d))continue;
+  for(const factor of [.94,.88,.82,.76]){
+   card.style.setProperty('--ut-fit-title',Math.max(Math.min(t,26),t*factor)+'px');
+   card.style.setProperty('--ut-fit-desc',Math.max(Math.min(d,19),d*factor)+'px');
+   card.style.setProperty('--ut-fit-leading',factor<=.88?'1.30':'1.36');
+   card.classList.add('ut-fit-text');
+   if(card.offsetHeight<=available)break;
+  }
+ }
+}
+function utScheduleAgendaTextFit(){
+ requestAnimationFrame(()=>{utFitAgendaText();utScheduleAgendaTimerPosition()});
+}
+window.addEventListener('resize',utScheduleAgendaTextFit);
+document.addEventListener('fullscreenchange',utScheduleAgendaTextFit);
 let utAgendaTimerPositionRaf=0;
 function utScheduleAgendaTimerPosition(){
  cancelAnimationFrame(utAgendaTimerPositionRaf);
