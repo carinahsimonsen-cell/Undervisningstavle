@@ -2735,7 +2735,7 @@ function utFutureAttachmentKey(a){const v={...a};for(const k of Object.keys(v))i
 function utFutureFields(item){return {title:String(item?.title||''),desc:String(item?.desc||''),need:String(item?.need||''),timer:{mins:item?.mins?+item.mins:null,utAlarmTime:item?.utAlarmTime||''},work:{modes:utItemModes(item),utWorkModeRelation:utWorkModeRelation(item)},thumbnail:item?.thumbnail||null,attachments:utItemAttachmentList(item)}}
 function utFutureFieldChanges(before,after){const a=utFutureFields(before),b=utFutureFields(after);return Object.keys(a).filter(k=>k==='attachments'?!utFutureEqual(a[k].map(utFutureAttachmentKey),b[k].map(utFutureAttachmentKey)):!utFutureEqual(a[k],b[k]))}
 function utFutureHasGroupConfig(item){return utStoredGroupConfigs(item).some(g=>g.kind&&g.kind!=='none')}
-function utFuturePlan(before,after,target,{replaceDescription=false}={}){
+function utFuturePlan(before,after,target,{applySelectedChanges=false}={}){
  const old=utFutureFields(before),next=utFutureFields(after),cur=utFutureFields(target),patch={},applied=[],skipped=[],overwritten=[];
  const labels={title:'Overskrift',desc:'Beskrivelse',need:'Du skal bruge',timer:'Tid / alarm',work:'Arbejdsform',thumbnail:'Miniaturebillede',attachments:'Materialer'};
  for(const field of utFutureFieldChanges(before,after)){
@@ -2746,25 +2746,62 @@ function utFuturePlan(before,after,target,{replaceDescription=false}={}){
    let list=cur.attachments.map(a=>({...a})),changed=false,conflict=false;const handled=new Set();
    const resource=a=>String(a?.fileId||a?.url||'');
    const clean=(a,id=uid())=>{const copy={...a,id};for(const k of Object.keys(copy))if(k.startsWith('utCourse')||k.startsWith('utResource'))delete copy[k];return copy};
-   // En omdøbning eller ændring af et startdias er en ændring, ikke en ny fil.
-   for(const a of removed){const k=utFutureAttachmentKey(a),idx=list.findIndex(x=>utFutureAttachmentKey(x)===k);let replacement=added.find(x=>!handled.has(x)&&a.id&&x.id===a.id);if(!replacement&&resource(a)){const matches=added.filter(x=>!handled.has(x)&&resource(x)===resource(a));if(matches.length===1&&removed.filter(x=>resource(x)===resource(a)).length===1)replacement=matches[0]}
-    if(replacement){handled.add(replacement);const already=list.some(x=>utFutureAttachmentKey(x)===utFutureAttachmentKey(replacement));if(idx>=0){if(already)list.splice(idx,1);else list[idx]=clean(replacement,list[idx].id||uid());changed=true}else if(!already)conflict=true;continue}
-    if(idx>=0){list.splice(idx,1);changed=true}else conflict=true;
+   const uniqueIndex=predicate=>{const indices=list.map((x,i)=>predicate(x)?i:-1).filter(i=>i>=0);return indices.length===1?indices[0]:-1};
+   function selectedIndex(a){
+    const byId=a.id?uniqueIndex(x=>x.id===a.id):-1;if(byId>=0)return byId;
+    const same=uniqueIndex(x=>utFutureAttachmentKey(x)===utFutureAttachmentKey(a));if(same>=0)return same;
+    const r=resource(a);return r&&old.attachments.filter(x=>resource(x)===r).length===1?uniqueIndex(x=>resource(x)===r):-1;
+   }
+   function selectedAttachmentUpdate(a,replacement,target){
+    const value={...target};
+    for(const k of new Set([...Object.keys(a),...Object.keys(replacement)])){
+     if(k==='id'||k.startsWith('utCourse')||k.startsWith('utResource')||utFutureEqual(a[k],replacement[k]))continue;
+     if(replacement[k]===undefined)delete value[k];else value[k]=utFutureCopy(replacement[k]);
+    }
+    if(resource(value)!==resource(target))for(const k of Object.keys(value))if(k.startsWith('utCourse')||k.startsWith('utResource'))delete value[k];
+    return value;
+   }
+   // Overfør ændringer af et kendt materiale, uden at fjerne andre materialer på tavlen.
+   for(const a of removed){const k=utFutureAttachmentKey(a),idx=applySelectedChanges?selectedIndex(a):list.findIndex(x=>utFutureAttachmentKey(x)===k);let replacement=added.find(x=>!handled.has(x)&&a.id&&x.id===a.id);if(!replacement&&resource(a)){const matches=added.filter(x=>!handled.has(x)&&resource(x)===resource(a));if(matches.length===1&&removed.filter(x=>resource(x)===resource(a)).length===1)replacement=matches[0]}
+    if(replacement){
+     handled.add(replacement);const already=list.findIndex(x=>utFutureAttachmentKey(x)===utFutureAttachmentKey(replacement));
+     if(idx>=0){
+      if(already===idx)continue;
+      if(already>=0){if(!applySelectedChanges||utFutureAttachmentKey(list[idx])===k){list.splice(idx,1);changed=true}else conflict=true}
+      else{const original=list[idx],value=applySelectedChanges?selectedAttachmentUpdate(a,replacement,original):clean(replacement,original.id||uid());if(!utFutureEqual(value,original)){if(applySelectedChanges&&utFutureAttachmentKey(original)!==k)overwritten.push(label);list[idx]=value;changed=true}}
+     }else if(already<0)conflict=true;
+     continue
+    }
+    if(idx>=0){if(applySelectedChanges&&utFutureAttachmentKey(list[idx])!==k)overwritten.push(label);list.splice(idx,1);changed=true}else conflict=true;
    }
    for(const a of added){if(handled.has(a)||list.some(x=>utFutureAttachmentKey(x)===utFutureAttachmentKey(a)))continue;list.push(clean(a));changed=true}
-   // Kun ens, uændrede materialelister kan få en ny rækkefølge.
-   if(!removed.length&&!added.length&&utFutureEqual(cur.attachments.map(utFutureAttachmentKey),old.attachments.map(utFutureAttachmentKey))){const remaining=[...list];list=next.attachments.map(a=>{const i=remaining.findIndex(x=>utFutureAttachmentKey(x)===utFutureAttachmentKey(a));return i>=0?remaining.splice(i,1)[0]:clean(a)});changed=true}
+   if(!removed.length&&!added.length){
+    if(applySelectedChanges){
+     // Flyt de genkendelige materialer mellem deres eksisterende pladser; behold ekstra lokale materialer.
+     const indices=next.attachments.map(selectedIndex);
+     if(indices.every(i=>i>=0)&&new Set(indices).size===indices.length){const ordered=indices.map(i=>list[i]),slots=[...indices].sort((a,b)=>a-b);if(!utFutureEqual(indices,slots)){slots.forEach((slot,i)=>{list[slot]=ordered[i]});changed=true}}
+     else conflict=true;
+    }else if(utFutureEqual(cur.attachments.map(utFutureAttachmentKey),old.attachments.map(utFutureAttachmentKey))){const remaining=[...list];list=next.attachments.map(a=>{const i=remaining.findIndex(x=>utFutureAttachmentKey(x)===utFutureAttachmentKey(a));return i>=0?remaining.splice(i,1)[0]:clean(a)});changed=true}
+   }
    if(changed){Object.assign(patch,{attachments:list,material:null,link:'',linkOpenInTab:false});applied.push(label)}if(conflict)skipped.push(label+' (lokalt ændret eller fjernet)');continue;
   }
   if(utFutureEqual(cur[field],next[field]))continue;
-  if(field==='work'){
-   // Skift aldrig gruppefaser eller elevspecifikke gruppehenvisninger automatisk.
-   if(!utFutureEqual(old.work.modes,next.work.modes)&&(utFutureHasGroupConfig(target)||utFutureHasGroupConfig(after)||utFutureHasGroupConfig(before))){skipped.push(label+' (gruppeinddeling)');continue}
-  }
   let value=next[field];
+  if(field==='work'){
+   const changedModes=!utFutureEqual(old.work.modes,next.work.modes);
+   const changedRelation=old.work.utWorkModeRelation!==next.work.utWorkModeRelation;
+   // Skift aldrig eksisterende gruppefaser eller elevspecifikke gruppehenvisninger automatisk.
+   if(changedModes&&!utFutureEqual(cur.work.modes,next.work.modes)&&(utFutureHasGroupConfig(target)||utFutureHasGroupConfig(after)||utFutureHasGroupConfig(before))){skipped.push(label+' (gruppeinddeling)');continue}
+   if(applySelectedChanges){
+    value={modes:changedModes?next.work.modes:cur.work.modes,utWorkModeRelation:changedRelation?next.work.utWorkModeRelation:cur.work.utWorkModeRelation};
+    if(value.modes.length<2)value.utWorkModeRelation='sequence';
+    if(utFutureEqual(cur.work,value))continue;
+    if((changedModes&&!utFutureEqual(cur.work.modes,old.work.modes)&&!utFutureEqual(cur.work.modes,next.work.modes))||(changedRelation&&cur.work.utWorkModeRelation!==old.work.utWorkModeRelation&&cur.work.utWorkModeRelation!==next.work.utWorkModeRelation))overwritten.push(label);
+   }
+  }
   if(!utFutureEqual(cur[field],old[field])){
-   // Bevar særskilt tekst, men tilføj et nyt afsnit ved en entydig tilføjelse.
-   if(field==='desc'&&replaceDescription){overwritten.push(label)}
+   // Et aktivt valg af en tavle godkender overførsel af netop de ændrede felter.
+   if(applySelectedChanges){if(field!=='work')overwritten.push(label)}
    else if((field==='desc'||field==='need')&&next[field].startsWith(old[field])){
     const suffix=next[field].slice(old[field].length),safe=old[field]===''||/^\s|^<(?:div|p|br|ul|ol|h[1-6])\b/i.test(suffix);
     if(!suffix||!safe){skipped.push(label+' (lokalt ændret)');continue}
@@ -2777,35 +2814,33 @@ function utFuturePlan(before,after,target,{replaceDescription=false}={}){
   else patch[field]=utFutureCopy(value);
   applied.push(label);
  }
- return {patch,applied,skipped,overwritten};
+ return {patch,applied,skipped,overwritten:[...new Set(overwritten)]};
 }
 function utFutureCandidates(src,item,boards=state.boards,today=iso(new Date())){
  const families=utFutureFamilies(item),title=utFutureTitle(item);if(!families.length||item.type==='pause')return[];
  const out=[];for(const b of boards||[]){if(!utFutureBoardEligible(b,src,today))continue;for(const x of b.items||[]){if(x.type==='pause')continue;const known=utFutureFamilies(x).some(f=>families.includes(f));const possible=!known&&title&&utFutureTitle(x)===title;if(known||possible)out.push({board:b,item:x,known:!!known})}}
  return out.sort((a,b)=>utFutureBoardKey(a.board).localeCompare(utFutureBoardKey(b.board))||String(a.item.title).localeCompare(String(b.item.title),'da'));
 }
-function utFutureApply(src,before,after,selected){let count=0,skips=0;const family=utAgendaCopyFamily(before);for(const row of selected){if(!utFutureBoardEligible(row.board,src)||!row.board.items?.includes(row.item)||!state.boards.includes(row.board))continue;const plan=utFuturePlan(before,after,row.item,{replaceDescription:row.replaceDescription===true});if(!plan.applied.length)continue;const previousFamily=utAgendaCopyFamily(row.item);const linkedFamily=row.item.utCopyFamily||family;const aliases=[...new Set([previousFamily,family,...(Array.isArray(row.item.utCopyAliases)?row.item.utCopyAliases:[])].filter(f=>f&&f!==linkedFamily))];Object.assign(row.item,plan.patch,{utCopyFamily:linkedFamily,utCopyAliases:aliases});count++;skips+=plan.skipped.length}return{count,skips}}
+function utFutureApply(src,before,after,selected){let count=0,skips=0;const family=utAgendaCopyFamily(before);for(const row of selected){if(!utFutureBoardEligible(row.board,src)||!row.board.items?.includes(row.item)||!state.boards.includes(row.board))continue;const plan=utFuturePlan(before,after,row.item,{applySelectedChanges:true});if(!plan.applied.length)continue;const previousFamily=utAgendaCopyFamily(row.item);const linkedFamily=row.item.utCopyFamily||family;const aliases=[...new Set([previousFamily,family,...(Array.isArray(row.item.utCopyAliases)?row.item.utCopyAliases:[])].filter(f=>f&&f!==linkedFamily))];Object.assign(row.item,plan.patch,{utCopyFamily:linkedFamily,utCopyAliases:aliases});count++;skips+=plan.skipped.length}return{count,skips}}
 function utFutureSaveDialog(src,before,after){
  const changes=utFutureFieldChanges(before,after);if(!changes.length)return Promise.resolve([]);
- const rows=utFutureCandidates(src,before).map(r=>({...r,plan:utFuturePlan(before,after,r.item),replacement:utFuturePlan(before,after,r.item,{replaceDescription:true})}));if(!rows.length)return Promise.resolve([]);
+ const rows=utFutureCandidates(src,before).map(r=>({...r,plan:utFuturePlan(before,after,r.item,{applySelectedChanges:true})}));if(!rows.length)return Promise.resolve([]);
  return new Promise(resolve=>{
   // A native modal occupies the browser's top layer and keeps focus out of the editor underneath.
   const back=document.createElement('dialog');back.className='modal';back.id='utFutureSaveBack';back.style.cssText='width:min(790px,calc(100vw - 32px));max-width:calc(100vw - 32px);max-height:92vh;overflow:auto;box-sizing:border-box;border:0;color:var(--ink);box-shadow:0 16px 70px #0005;padding:21px';back.setAttribute('aria-labelledby','utFutureSaveHeading');
-  back.innerHTML='<h2 id="utFutureSaveHeading">Gem ændringer</h2><p class="sub" id="utFutureSummary"></p><div class="field"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="radio" name="utFutureScope" value="one" checked autofocus style="width:auto;min-height:auto"> Opdater kun dette programpunkt</label><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="radio" name="utFutureScope" value="future" style="width:auto;min-height:auto"> Opdater også valgte fremtidige forekomster</label></div><div id="utFutureChoices" class="hidden"><p class="sub">Kendte kopier med sikre ændringer er markeret. Kontrollér eventuelle ældre kopier. Kun ændrede felter overføres.</p><div id="utFutureReplaceWrap" class="field" hidden><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="utFutureReplaceDescription" style="width:auto;min-height:auto"> Erstat også lokalt ændrede beskrivelser</label><p class="sub">Den nye beskrivelse erstatter beskrivelsen i de valgte kopier. Andre lokale tilpasninger og gruppeinddelinger bevares.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><button type="button" class="btn" id="utFutureAll">Vælg alle viste</button><button type="button" class="btn" id="utFutureNone">Fravælg alle</button></div><div id="utFutureList" style="max-height:36vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px"></div><p class="sub" id="utFutureCount" aria-live="polite"></p></div><div class="mactions" style="flex-wrap:wrap"><button type="button" class="btn primary" id="utFutureConfirm">Gem ændringer</button><button type="button" class="btn" id="utFutureCancel">Fortryd</button></div>';
-  const q=id=>back.querySelector('#'+id),future=back.querySelector('[value="future"]'),replace=q('utFutureReplaceDescription'),list=q('utFutureList'),checks=[],previous=document.activeElement;
+  back.innerHTML='<h2 id="utFutureSaveHeading">Gem ændringer</h2><p class="sub" id="utFutureSummary"></p><div class="field"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="radio" name="utFutureScope" value="one" checked autofocus style="width:auto;min-height:auto"> Opdater kun dette programpunkt</label><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="radio" name="utFutureScope" value="future" style="width:auto;min-height:auto"> Opdater også valgte fremtidige forekomster</label></div><div id="utFutureChoices" class="hidden"><p class="sub">Vælg de fremtidige tavler, der skal have dine ændringer. Kun de felter, du netop har ændret, opdateres. Tavler med særskilte ændringer i disse felter skal vælges af dig.</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><button type="button" class="btn" id="utFutureAll">Vælg alle viste</button><button type="button" class="btn" id="utFutureNone">Fravælg alle</button></div><div id="utFutureList" style="max-height:36vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px"></div><p class="sub" id="utFutureCount" aria-live="polite"></p></div><div class="mactions" style="flex-wrap:wrap"><button type="button" class="btn primary" id="utFutureConfirm">Gem ændringer</button><button type="button" class="btn" id="utFutureCancel">Fortryd</button></div>';
+  const q=id=>back.querySelector('#'+id),future=back.querySelector('[value="future"]'),list=q('utFutureList'),checks=[],previous=document.activeElement;
   q('utFutureSummary').textContent=rows.length+' sikre eller mulige forekomster på '+new Set(rows.map(r=>r.board.id)).size+' fremtidige tavler.';
-  q('utFutureReplaceWrap').hidden=!rows.some(r=>r.replacement.overwritten.length);
   for(const row of rows){
-   const lab=document.createElement('label');lab.style.cssText='display:grid;grid-template-columns:auto 1fr;gap:9px;padding:9px 5px;border-bottom:1px solid var(--line);align-items:start;cursor:pointer';const cb=document.createElement('input');cb.type='checkbox';cb.style.cssText='width:auto;min-height:auto;margin-top:3px';cb.checked=row.known&&!!row.plan.applied.length;
+   const lab=document.createElement('label');lab.style.cssText='display:grid;grid-template-columns:auto 1fr;gap:9px;padding:9px 5px;border-bottom:1px solid var(--line);align-items:start;cursor:pointer';const cb=document.createElement('input');cb.type='checkbox';cb.style.cssText='width:auto;min-height:auto;margin-top:3px';cb.checked=row.known&&!!row.plan.applied.length&&!row.plan.overwritten.length;
    const text=document.createElement('div'),name=document.createElement('div');name.style.fontWeight='700';const date=new Date(row.board.date+'T12:00').toLocaleDateString('da-DK',{weekday:'short',day:'numeric',month:'short',year:'numeric'});const boardName=row.board.name||'Tavle',subject=String(row.board.subject||'');name.textContent=[date,boardTimeRange(row.board),boardName,subject&&!boardName.includes(subject)?subject:'',row.item.title||''].filter(Boolean).join(' · ');
    const meta=document.createElement('div'),warning=document.createElement('div');meta.className=warning.className='sub';text.append(name,meta,warning);lab.append(cb,text);list.append(lab);checks.push({cb,row,meta,warning});cb.onchange=refresh;
   }
-  const planFor=row=>replace.checked?row.replacement:row.plan;
   function refresh(){
-   for(const {row,meta,warning} of checks){const plan=planFor(row);meta.textContent=(row.known?'Kendt kopi':'Mulig ældre kopi – kontrollér')+' · '+(plan.applied.length?'Overføres: '+plan.applied.join(', '):plan.skipped.length?'Ingen sikre ændringer':'Allerede opdateret');warning.textContent=[plan.skipped.length?'Bevares: '+plan.skipped.join(', '):'',plan.overwritten.length?'Erstattes: '+plan.overwritten.join(', ')+' (lokalt ændret)':''].filter(Boolean).join(' · ');warning.hidden=!warning.textContent}
-   const chosen=checks.filter(x=>x.cb.checked),n=chosen.length,applicable=chosen.filter(x=>planFor(x.row).applied.length).length,canReplace=chosen.some(x=>x.row.replacement.overwritten.length);
+   for(const {row,meta,warning} of checks){const plan=row.plan;meta.textContent=(row.known?'Kendt kopi':'Mulig ældre kopi – kontrollér')+' · '+(plan.applied.length?'Opdateres: '+plan.applied.join(', '):plan.skipped.length?'Kræver manuel ændring':'Allerede opdateret');warning.textContent=[plan.overwritten.length?'Du har tidligere tilpasset følgende felter på denne tavle. De opdateres også, hvis du vælger tavlen: '+plan.overwritten.join(', '):'',plan.skipped.length?'Bevares af hensyn til tavlens tilpasninger: '+plan.skipped.join(', '):''].filter(Boolean).join(' · ');warning.hidden=!warning.textContent}
+   const chosen=checks.filter(x=>x.cb.checked),n=chosen.length,applicable=chosen.filter(x=>x.row.plan.applied.length).length;
    q('utFutureChoices').classList.toggle('hidden',!future.checked);
-   q('utFutureCount').textContent=n+' forekomster valgt · '+applicable+' kan opdateres. Ingen tidligere tavler ændres.'+(n&&!applicable?' '+(!replace.checked&&canReplace?'Markér "Erstat også lokalt ændrede beskrivelser", hvis du vil overføre den nye beskrivelse.':'Med de nuværende valg gemmes kun dette programpunkt.'):'');
+   q('utFutureCount').textContent=n+' forekomster valgt · '+applicable+' kan opdateres. Ingen tidligere tavler ændres.'+(n&&!applicable?' Med de nuværende valg gemmes kun dette programpunkt.':'');
    q('utFutureConfirm').textContent=future.checked&&applicable?'Gem på dette punkt og '+applicable+' fremtidige forekomster':'Gem kun dette programpunkt';
   }
   let finished=false;
@@ -2813,11 +2848,11 @@ function utFutureSaveDialog(src,before,after){
   back.addEventListener('cancel',e=>{e.preventDefault();done(null)});
   back.addEventListener('close',()=>{if(!finished)done(null)});
   back.addEventListener('click',e=>{if(e.target!==back)return;const r=back.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)done(null)});
-  back.querySelectorAll('input[type="radio"]').forEach(x=>x.onchange=refresh);replace.onchange=refresh;
+  back.querySelectorAll('input[type="radio"]').forEach(x=>x.onchange=refresh);
   q('utFutureAll').onclick=()=>{for(const x of checks)x.cb.checked=true;refresh()};
   q('utFutureNone').onclick=()=>{for(const x of checks)x.cb.checked=false;refresh()};
   q('utFutureCancel').onclick=()=>done(null);
-  q('utFutureConfirm').onclick=()=>done(future.checked?checks.filter(x=>x.cb.checked&&planFor(x.row).applied.length).map(x=>({...x.row,replaceDescription:replace.checked})):[]);
+  q('utFutureConfirm').onclick=()=>done(future.checked?checks.filter(x=>x.cb.checked&&x.row.plan.applied.length).map(x=>x.row):[]);
   (document.fullscreenElement||document.body).append(back);refresh();back.showModal();
  });
 }
