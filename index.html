@@ -2879,7 +2879,7 @@ function utResetCopiedBoardRuntime(cp,resetStatus=true){
  for(const w of cp.widgets){
   if(w.type==='groups'){const agendaDerived=!!w.utAgendaToken||!!w.utAgendaItemId;delete w.utAgendaToken;delete w.utAgendaItemId;w.groupDrawn=[];w.groupCurrent=null;delete w.groupFingerprint;w.utMeetings=[];w.utOutdoor=[];w.utOutdoorMeetings=[];if(agendaDerived||!w.loadedSetId){w.groups=[];w.groupRoster=[];}else{const set=groupSetsForClass(cp.classId,cp.date).find(x=>x.id===w.loadedSetId);w.groups=(set?.groups||[]).map(g=>[...g]);w.groupRoster=w.groups.map(g=>[...g]);}}
   if(w.type==='picker'){w.picked=[];w.current='';}
-  if(w.type==='wheel'){w.removed=[];}
+  if(w.type==='wheel'){w.removed=[];w.omitted=[];}
  }
  return cp;
 }
@@ -3349,7 +3349,7 @@ function utRefreshLinkedWheels(){
 function utWheelOpenButton(w){const button=document.createElement('button');button.type='button';button.className='btn primary';button.textContent='🎡 '+boardText('Åbn lykkehjul','Open wheel','Glücksrad öffnen');button.onclick=()=>utOpenWheel(w);return button}
 function utWheelWidget(w){
  const wrap=document.createElement('div');wrap.className='ut-wheel-inline';wrap.style.display='grid';wrap.style.gap='8px';const b=board(),viewing=document.body.classList.contains('viewing');
- const info=document.createElement('div');info.className='sub';const n=window.UTAgendaWheel?.available(w).length??0;info.textContent=n+' '+boardText('felter tilbage','choices left','Felder übrig');wrap.append(info);
+ const info=document.createElement('div');info.className='sub';const n=window.UTAgendaWheel?.shown?.(w).length??(w.entries||[]).length;info.textContent=n+' '+boardText('felter på hjulet','fields on the wheel','Felder auf dem Rad');wrap.append(info);
  if(!viewing&&w.agendaItemId){const note=document.createElement('div');note.className='sub';const item=b.items.find(x=>x.id===w.agendaItemId);note.textContent=item?'Knyttet til: '+(item.title||pauseLabel(item,b)):'Det tilknyttede punkt findes ikke længere – vælg et nyt under Redigér.';wrap.append(note)}
  wrap.append(utWheelOpenButton(w));return wrap;
 }
@@ -3366,7 +3366,7 @@ function utEditWheel(w=null){
  const presets=Array.isArray(state.utWheelPresets)?state.utWheelPresets:[];
  UTAgendaWheel.editor({wheel:w,items,presets,onDeletePreset:id=>{const before=state.utWheelPresets;state.utWheelPresets=(Array.isArray(state.utWheelPresets)?state.utWheelPresets:[]).filter(p=>p.id!==id);try{save();return true}catch(e){state.utWheelPresets=before;return false}},onSave:(draft,remember)=>{
   if(board()!==b)return false;const before=b.widgets,oldPresets=state.utWheelPresets;
-  const same=w&&JSON.stringify(w.entries)===JSON.stringify(draft.entries),next={...draft,type:'wheel',id:w?.id||uid(),removed:same?[...(w.removed||[])]:[]};
+  const same=w&&JSON.stringify(w.entries)===JSON.stringify(draft.entries),next={...draft,type:'wheel',id:w?.id||uid(),removed:same?[...(w.removed||[])]:[],omitted:same?[...(draft.omitted||w.omitted||[])]:[]};
   b.widgets=w?b.widgets.map(x=>x.id===w.id?next:x):[...b.widgets,next];
   if(remember){const current=Array.isArray(state.utWheelPresets)?state.utWheelPresets:[];const name=next.title.toLocaleLowerCase('da-DK');const existing=current.find(p=>p.title.toLocaleLowerCase('da-DK')===name);if(existing&&!confirm('Der findes allerede et gemt hjul med denne titel. Vil du erstatte det?')){b.widgets=before;return false}state.utWheelPresets=[...current.filter(p=>p!==existing),{...UTAgendaWheel.clean(next),id:existing?.id||uid()}]}
   try{save()}catch(e){b.widgets=before;state.utWheelPresets=oldPresets;return false}renderWidgets();refreshOpenTimerSides();return true;
